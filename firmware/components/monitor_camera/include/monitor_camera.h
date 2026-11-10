@@ -48,6 +48,19 @@ typedef struct {
     esp_err_t cleanup_error;
 } monitor_camera_status_t;
 
+typedef struct {
+    int hmirror, vflip, brightness, contrast, saturation;
+    int auto_exposure, auto_gain, auto_white_balance;
+    int exposure_control_value, gain_control_value;
+} monitor_camera_settings_t;
+
+/** Read the pinned driver's cached sensor control state from the camera-owner
+ * task. No register I/O or mutation. Exposure/gain values are driver codes,
+ * not measured time/gain; automatic control may change physical exposure
+ * independently. Returns INVALID_STATE until initialization succeeds.
+ */
+esp_err_t monitor_camera_get_settings(monitor_camera_settings_t *settings);
+
 /**
  * Initialize the recorded XIAO ESP32S3 Sense / OV3660 profile once per boot.
  *

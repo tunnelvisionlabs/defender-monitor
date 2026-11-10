@@ -293,6 +293,7 @@ def create_bundle(build_directory, output):
         write_json(root / "ota/manifest.json", dict(schema=SCHEMA, **ota))
         (root / "usb/flash_args").write_text(flash_arguments(manifest), encoding="utf-8")
         shutil.copyfile(__file__, root / "bundle_tool.py")
+        shutil.copyfile(Path(__file__).with_name("monitor_usb.py"), root / "monitor_usb.py")
         (root / "requirements.txt").write_text(
             "esptool==" + ESPTOOL_VERSION + "\npyserial==3.5\n", encoding="utf-8")
         (root / "README.txt").write_text(
@@ -302,7 +303,7 @@ def create_bundle(build_directory, output):
             "From this directory: python bundle_tool.py verify --bundle .\n"
             "After verification and explicit target selection, replace PORT below:\n"
             "python -m esptool --chip esp32s3 --port PORT --before default_reset "
-            "--after hard_reset write_flash @usb/flash_args\n"
+            "--after hard_reset write_flash '@usb/flash_args'\n"
             "Flash verification does not establish application startup or complete board identity.\n"
             "Compare application version/ELF SHA-256 and build_contract with manifest.json.\n"
             "OTA contains only the application; authenticated delivery/activation is not implemented.\n"

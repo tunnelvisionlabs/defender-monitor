@@ -60,6 +60,14 @@ absolute path when testing a build outside `firmware/build`. These tests never
 open a serial port or contact a device. See
 [bundle use](../docs/firmware-bundles.md).
 
+The same Python command runs USB client boundary tests with fictional peers:
+fragmentation, diagnostic separation, build/profile mismatch, malformed or
+oversized metadata, stale/replayed sources, disconnects, finite deadlines,
+ordered image chunks, complete checksums, and private capture output. The host C
+suite also runs the production inspection codec's independent wire vectors,
+limits, and corruption cases. Actual USB/task/copy/backpressure behavior needs
+the [physical inspection trials](../docs/usb-inspection.md).
+
 Add tests alongside the first behavior they protect. Use host tests for portable
 interpretation/model logic, external-boundary fakes for hardware and transport,
 and local broker/Home Assistant scenarios for interoperability when needed.

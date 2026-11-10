@@ -7,6 +7,11 @@ bounded, source-timestamped frame leases. `monitor_preview` copies a fixed-size
 thumbnail before release and independently drives the GC9A01 Round Display. No
 touch, Wi-Fi, MQTT, private configuration, or calibration is initialized.
 
+`monitor_inspect` adds a bounded native USB service for build/progress/settings
+inspection and one requested raw image copy. Application logs are separately
+framed diagnostics; use the [USB tool](../docs/usb-inspection.md) instead of a
+text-only serial monitor. Capture/preview continue without a connected client.
+
 Use the SDK pin in `../toolchain.json` and an activated official SDK
 environment:
 

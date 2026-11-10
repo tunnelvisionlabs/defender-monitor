@@ -22,8 +22,14 @@ raw acquisition and provenance, consumed by the startup/progress loop composed
 in `firmware/main/app_main.c`. The SDK owns one frame buffer; the application
 borrows and releases it explicitly. `monitor_preview` copies a bounded thumbnail
 before that release; a separate display task owns native LCD operations and its
-DMA canvas. Interpretation, calibration, and transport remain unimplemented. See
+DMA canvas. `monitor_inspect` serves USB inspection and a bounded requested
+image copy from its own task, without retaining the camera lease.
+Interpretation, calibration, and network transport remain unimplemented. See
 [capture behavior](camera-capture.md) and [preview](preview-and-optics.md).
+
+The [local USB protocol](usb-inspection.md) is the first shared device
+connection for calibration and setup. It currently supports inspection only;
+neither mutation commands nor persistent configuration are implemented.
 
 ## Responsibilities
 

@@ -100,6 +100,10 @@ does not measure the entire API call. Times are microseconds and memory/stack
 values are bytes. View numbers are 0 waiting, 1 live, 2 stale, and 3 capture
 error. These logs belong in ignored `local/` storage.
 
+The [USB inspection tool](usb-inspection.md) now exposes current preview
+readiness, rendered-frame count, selected view, and pending transfer directly.
+Routine application diagnostics are framed separately from protocol replies.
+
 The [host suite](../tests/README.md) executes production scaling, composition,
 mailbox ownership, expiry, and recovery with fakes for the clock, allocation,
 critical sections, and LCD transfer boundary. The LCD fake enforces immutable

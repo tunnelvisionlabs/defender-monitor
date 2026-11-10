@@ -197,3 +197,22 @@ esp_err_t monitor_camera_get_status(monitor_camera_status_t *status)
     *status = s_status;
     return ESP_OK;
 }
+
+esp_err_t monitor_camera_get_settings(monitor_camera_settings_t *settings)
+{
+    if (settings == NULL) return ESP_ERR_INVALID_ARG;
+    memset(settings, 0, sizeof(*settings));
+    if (!s_status.ready) return ESP_ERR_INVALID_STATE;
+    const sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor == NULL) return ESP_ERR_INVALID_STATE;
+    *settings = (monitor_camera_settings_t) {
+        .hmirror = sensor->status.hmirror, .vflip = sensor->status.vflip,
+        .brightness = sensor->status.brightness, .contrast = sensor->status.contrast,
+        .saturation = sensor->status.saturation,
+        .auto_exposure = sensor->status.aec, .auto_gain = sensor->status.agc,
+        .auto_white_balance = sensor->status.awb,
+        .exposure_control_value = sensor->status.aec_value,
+        .gain_control_value = sensor->status.agc_gain,
+    };
+    return ESP_OK;
+}

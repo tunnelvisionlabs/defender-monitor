@@ -32,6 +32,8 @@ else()
 endif()
 
 set(camera_scenarios
+    settings_require_initialized_camera
+    settings_report_cached_controls_without_acquiring
     uninitialized_has_no_frame
     recorded_profile_uses_one_psram_buffer
     missing_psram_is_not_ready
@@ -110,3 +112,16 @@ set(preview_scenarios
 foreach(scenario IN LISTS preview_scenarios)
     add_test(NAME "preview.${scenario}" COMMAND preview_tests "${scenario}")
 endforeach()
+
+set(inspect_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_inspect")
+add_executable(inspect_protocol_tests
+    "${inspect_component}/inspect_protocol.c" inspect_protocol_tests.c)
+target_include_directories(inspect_protocol_tests PRIVATE "${inspect_component}")
+set_target_properties(inspect_protocol_tests PROPERTIES
+    C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(inspect_protocol_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(inspect_protocol_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME inspection.protocol_boundary_scenarios COMMAND inspect_protocol_tests)

@@ -51,7 +51,27 @@ int main(int argc, char **argv)
     const char *scenario = argv[1];
     fake_sdk_reset();
 
-    if (strcmp(scenario, "uninitialized_has_no_frame") == 0) {
+    if (strcmp(scenario, "settings_require_initialized_camera") == 0) {
+        monitor_camera_settings_t settings;
+        CHECK(monitor_camera_get_settings(NULL) == ESP_ERR_INVALID_ARG);
+        CHECK(monitor_camera_get_settings(&settings) == ESP_ERR_INVALID_STATE);
+        CHECK(settings.auto_exposure == 0 && fake_sdk.acquisitions == 0);
+    } else if (strcmp(scenario, "settings_report_cached_controls_without_acquiring") == 0) {
+        start();
+        fake_sdk.sensor.status.hmirror = 1;
+        fake_sdk.sensor.status.brightness = -1;
+        fake_sdk.sensor.status.aec = 1;
+        fake_sdk.sensor.status.agc = 1;
+        fake_sdk.sensor.status.awb = 1;
+        fake_sdk.sensor.status.aec_value = 321;
+        fake_sdk.sensor.status.agc_gain = 7;
+        monitor_camera_settings_t settings;
+        CHECK(monitor_camera_get_settings(&settings) == ESP_OK);
+        CHECK(settings.hmirror == 1 && settings.brightness == -1);
+        CHECK(settings.auto_exposure == 1 && settings.auto_gain == 1 && settings.auto_white_balance == 1);
+        CHECK(settings.exposure_control_value == 321 && settings.gain_control_value == 7);
+        CHECK(fake_sdk.acquisitions == 0 && !status().frame_outstanding);
+    } else if (strcmp(scenario, "uninitialized_has_no_frame") == 0) {
         monitor_camera_frame_t frame = {0};
         CHECK(monitor_camera_acquire(&frame) == ESP_ERR_INVALID_STATE);
         CHECK(frame.data == NULL && !status().ready && fake_sdk.acquisitions == 0);

@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "monitor_camera.h"
 #include "monitor_build.h"
+#include "monitor_inspect.h"
 #include "monitor_preview.h"
 
 #if !CONFIG_SPIRAM || !CONFIG_SPIRAM_MODE_OCT || !CONFIG_ESPTOOLPY_FLASHSIZE_8MB || \
@@ -82,6 +83,10 @@ void app_main(void)
     }
     ESP_LOGI(TAG, "capture_target=%ux%u RGB565 buffers=1 max_frame_age_us=%" PRId64,
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
+    const esp_err_t inspect_error = monitor_inspect_init();
+    if (inspect_error != ESP_OK) {
+        ESP_LOGE(TAG, "USB inspection unavailable: %s", esp_err_to_name(inspect_error));
+    }
 
     int64_t previous_report_us = esp_timer_get_time();
     uint64_t previous_frames = 0;
@@ -95,7 +100,8 @@ void app_main(void)
                     ESP_LOGW(TAG, "preview submission failed: %s", esp_err_to_name(submit_error));
                 }
             }
-            /* Preview owns a bounded copy before this SDK lease is returned. */
+            monitor_inspect_publish(&frame);
+            /* Consumers own bounded copies before this SDK lease is returned. */
             const esp_err_t release_error = monitor_camera_release(&frame);
             if (release_error != ESP_OK) {
                 ESP_LOGE(TAG, "capture stopped: buffer release failed: %s",
@@ -104,6 +110,7 @@ void app_main(void)
                 return;
             }
         } else {
+            monitor_inspect_publish(NULL);
             if (preview_enabled) monitor_preview_capture_failed(error);
             if (init_error == ESP_OK) {
                 ESP_LOGW(TAG, "acquisition failed: %s (no fresh frame)", esp_err_to_name(error));

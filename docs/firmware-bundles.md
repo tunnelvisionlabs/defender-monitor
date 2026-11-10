@@ -60,7 +60,7 @@ For **initial installation only**, after verification and explicit target
 selection, run from the extracted bundle directory:
 
 ```powershell
-.venv/Scripts/python -m esptool --chip esp32s3 --port PORT --before default_reset --after hard_reset write_flash @usb/flash_args
+.venv/Scripts/python -m esptool --chip esp32s3 --port PORT --before default_reset --after hard_reset write_flash '@usb/flash_args'
 ```
 
 The generated argument file supplies the actual build's addresses. It writes
@@ -69,8 +69,9 @@ regions. It resets OTA boot selection and is **not a compatible-update
 installer**. Safe target inspection, update planning, and startup confirmation
 are the next installer step. Verification of transferred flash contents is
 distinct from a running application: compare startup version, ELF SHA-256, and
-build contract with `manifest.json`. The reusable inspection command arrives
-with local USB inspection. Manual BOOT/RESET recovery is not yet validated.
+build contract with `manifest.json`. The reusable
+[USB inspection command](usb-inspection.md) can compare the selected bundle with
+the running application. Manual BOOT/RESET recovery is not yet validated.
 
 ## Storage and compatibility
 
@@ -111,9 +112,10 @@ On 2026-11-10, a fresh ESP-IDF 5.5.5 build on Windows with esptool 4.12.0
 produced a 349,920-byte application and a 20,928-byte rollback-capable
 bootloader. The application uses about 11% of either 3 MiB slot. All 19
 distribution tests passed under Python 3.12.14, and the standalone tool verified
-the generated bundle. This establishes compilation and artifact consistency; the
-new layout has not yet been physically installed. USB installation and OTA
-behavior require their own acceptance.
+the generated bundle. This established compilation and artifact consistency
+before physical installation. Subsequent
+[USB inspection trials](usb-inspection.md) record installation of this layout;
+the full installer and OTA behavior still require their own acceptance.
 
 References:
 [ESP-IDF partition tables](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/api-guides/partition-tables.html),

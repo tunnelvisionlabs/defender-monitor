@@ -83,8 +83,8 @@ display connections there. The reported KE switches remain unchanged. See the
 
 ## Local diagnostics
 
-Startup logs identify the project/version, build-hash prefix, SDK, chip model
-and revision, SDK-reported flash size, PSRAM size, free memory, reset reason,
+Startup logs identify the project/version, full ELF SHA-256, SDK, chip model and
+revision, SDK-reported flash size, PSRAM size, free memory, reset reason,
 expected board profile, actual detected sensor PID, and boot session. They do
 not log MAC addresses, credentials, images, or household configuration.
 
@@ -96,6 +96,10 @@ frames and interval microseconds, not the nominal pacing delay.
 
 Raw logs contain runtime session data and belong in ignored `local/` storage.
 Only sanitized results should be published in an issue or report.
+
+With [USB inspection](usb-inspection.md), routine logs are separately framed
+diagnostics. Use its `inspect` command for current capture/settings/progress; a
+text-only terminal no longer shows the normal application reports.
 
 ## Physical results: 2026-11-09
 
