@@ -23,6 +23,9 @@ endif()
 
 # Compile application components and their declared, locked dependencies.
 set(COMPONENTS main)
-set(PROJECT_VER "0.0.0")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/release.json")
+file(READ "${CMAKE_CURRENT_LIST_DIR}/release.json" monitor_release)
+string(JSON PROJECT_VER GET "${monitor_release}" version)
 include("$ENV{IDF_PATH}/tools/cmake/project.cmake")
 project(defender_monitor)

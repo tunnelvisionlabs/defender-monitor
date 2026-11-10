@@ -1,0 +1,6 @@
+{
+  "version": "0.1.0-dev",
+  "hardware_profile": "xiao-esp32s3-sense-ov3660-round-display",
+  "layout_id": "defender-8m-ota-v1",
+  "storage_abi": 1
+}

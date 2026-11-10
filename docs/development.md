@@ -58,9 +58,11 @@ generated `sdkconfig` stay under `firmware/` and are ignored.
 profile: 8 MB flash, octal PSRAM, and a native USB Serial/JTAG console. The
 camera and preview manifests pin their drivers exactly, and
 `firmware/dependencies.lock` pins the resolved component versions and hashes.
-Keep the lockfile tracked; `managed_components/` is generated. The current
-partition table remains the SDK default; OTA layout and distribution belong to
-their own implementation step.
+Keep the lockfile tracked; `managed_components/` is generated. The custom
+partition table reserves two OTA slots and independent persistent-data regions,
+and the bootloader has rollback support. See
+[firmware bundles](firmware-bundles.md) for packaging, Windows use, and the
+unimplemented update/recovery steps.
 
 An existing `firmware/sdkconfig` overrides changed defaults. Refresh an old
 scaffold build using a new ignored configuration/build directory, preserving the

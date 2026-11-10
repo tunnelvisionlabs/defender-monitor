@@ -21,6 +21,11 @@ generated-file handling and refreshing an existing scaffold configuration.
 USB console profile. Cold startup and five-minute camera-only capture have
 passed on the supplied assembly; optical and full-system checks remain open.
 
+The build now reserves two OTA slots and persistent-data regions, includes a
+rollback-capable bootloader, and embeds the shared release/build identity. See
+[firmware bundles](../docs/firmware-bundles.md) for generated artifacts and
+Windows use. OTA execution and safe update/recovery remain unimplemented.
+
 Add focused native components under `components/` with their first consumers,
 keeping `main/` for composition. Pin external components and retain their
 dependency lockfile when introduced. The SDK's generated dependencies and build

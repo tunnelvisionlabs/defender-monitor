@@ -81,6 +81,7 @@ jobs:
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
+          python -m pip install -r tools/requirements.txt
           idf.py -C firmware build
       - name: Run camera and preview boundary tests on the host
         shell: bash
@@ -89,3 +90,17 @@ jobs:
           cmake -S tests/host -B .cache/host-tests -G Ninja
           cmake --build .cache/host-tests
           ctest --test-dir .cache/host-tests --output-on-failure
+      - name: Validate distribution against actual firmware outputs
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m unittest discover -s tests/tools -v
+          python tools/firmware_bundle.py create --build firmware/build --output artifacts/defender-monitor
+          python tools/firmware_bundle.py verify --bundle artifacts/defender-monitor
+      - name: Retain validated USB and OTA bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: defender-monitor-${{ github.sha }}
+          path: artifacts/defender-monitor/
+          if-no-files-found: error
+          retention-days: 14

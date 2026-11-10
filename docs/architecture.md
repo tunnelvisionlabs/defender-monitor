@@ -76,6 +76,8 @@ before publishing entities. Connectivity, observation validity, and the last
 confirmed RO state are separate concepts. Neither a connected broker nor a
 retained message proves that the panel is currently readable.
 
-Provisioning, credential storage, firmware updates, and recovery need their own
-designs before deployment. The scaffold chooses no partition scheme for OTA,
-network management API, provisioning method, or persistent calibration schema.
+The [firmware bundle](firmware-bundles.md) establishes the initial OTA-capable
+partition layout, reserved persistent regions, build contract, and generated
+distribution artifacts. Networking, credential/calibration record schemas, OTA
+execution, safe installation, and recovery remain their own implementation
+steps.

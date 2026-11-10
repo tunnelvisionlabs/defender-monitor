@@ -29,6 +29,10 @@ geometry are not implemented. There is no installable Home Assistant custom
 integration. See [camera capture](docs/camera-capture.md) for the implemented
 contract, bring-up targets, and remaining hardware checks.
 
+The build also produces validated [USB/OTA bundles](docs/firmware-bundles.md)
+with an OTA-ready flash layout and exact running-build identity. Wireless
+updates and the safe installation/recovery workflow are not implemented yet.
+
 The initial Home Assistant connection will use MQTT discovery through Home
 Assistant's existing MQTT integration. A broker is an additional deployment
 prerequisite. Add a custom integration only if a demonstrated requirement cannot

@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "monitor_camera.h"
+#include "monitor_build.h"
 #include "monitor_preview.h"
 
 #if !CONFIG_SPIRAM || !CONFIG_SPIRAM_MODE_OCT || !CONFIG_ESPTOOLPY_FLASHSIZE_8MB || \
@@ -38,12 +39,11 @@ static void report_startup(void)
     esp_chip_info(&chip);
     uint32_t flash_bytes = 0;
     const esp_err_t flash_error = esp_flash_get_size(NULL, &flash_bytes);
-    char build_hash[17];
-    for (size_t i = 0; i < 8; ++i) {
-        snprintf(build_hash + 2 * i, 3, "%02x", app->app_elf_sha256[i]);
-    }
-    ESP_LOGI(TAG, "build=%s version=%s elf_sha256_prefix=%s idf=%s",
+    char build_hash[65];
+    monitor_build_elf_sha256(build_hash);
+    ESP_LOGI(TAG, "build=%s version=%s elf_sha256=%s idf=%s",
              app->project_name, app->version, build_hash, app->idf_ver);
+    ESP_LOGI(TAG, "build_contract=%s", monitor_build_contract());
     ESP_LOGI(TAG, "profile=xiao-esp32s3-sense/ov3660 chip_model=%d revision=%u cores=%u",
              (int)chip.model, (unsigned)chip.revision, (unsigned)chip.cores);
     ESP_LOGI(TAG, "flash_bytes=%" PRIu32 " flash_status=%s psram_bytes=%u "

@@ -45,6 +45,21 @@ invalidate returned pixels; they do not replace capture validation logic.
 See [testing guidance](../docs/testing.md) for coverage policy and
 [camera capture](../docs/camera-capture.md) for physical acceptance.
 
+The Python distribution suite consumes real firmware/bootloader/partition-table
+outputs and exercises the production bundle creator and verifier. In the pinned
+SDK Python environment, after a fresh build, run:
+
+```powershell
+python -m unittest discover -s tests/tools -v
+```
+
+It checks generated USB/OTA contents, SDK-derived addresses, exact application
+identity, protected regions, image/partition integrity, malformed write plans,
+and rejection without replacing existing output. Set `MONITOR_TEST_BUILD` to an
+absolute path when testing a build outside `firmware/build`. These tests never
+open a serial port or contact a device. See
+[bundle use](../docs/firmware-bundles.md).
+
 Add tests alongside the first behavior they protect. Use host tests for portable
 interpretation/model logic, external-boundary fakes for hardware and transport,
 and local broker/Home Assistant scenarios for interoperability when needed.
