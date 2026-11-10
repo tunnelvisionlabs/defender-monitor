@@ -76,8 +76,8 @@ def make_pairing(logical_id, profile, now=None):
     return device, owner
 
 
-def write_owner(path, owner, replace=False):
-    """Never overwrite another pairing. Updates replace only this newly made file."""
+def write_private_json(path, owner, replace=False):
+    """Exclusive private JSON creation; replace only a newly created pending file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = (json.dumps(owner, indent=2) + "\n").encode()
@@ -116,7 +116,7 @@ def pair(client, path):
     state = client.settings()
     device, owner = make_pairing(state["logical_id"], client.profile)
     # Write owner access first: a lost device reply must not discard the only token.
-    write_owner(path, owner)
+    write_private_json(path, owner)
     result, after = configure(client, 3, device)
     metadata = after["pairing"]
     if (metadata["server_name"] != owner["server_name"] or
@@ -124,7 +124,7 @@ def pair(client, path):
             after["logical_id"] != owner["logical_id"]):
         raise usb.InspectionError("Public pairing identity/trust readback differs")
     owner["state"], owner["revision"] = "confirmed", result["revision"]
-    write_owner(path, owner, replace=True)
+    write_private_json(path, owner, replace=True)
     return dict(result, owner_trust_saved=True, authenticated_endpoint="not_implemented")
 
 
@@ -135,7 +135,9 @@ def main(argv=None):
     parser.add_argument("--private-root", type=Path, default=Path(__file__).resolve().parents[1] / "local")
     parser.add_argument("--settings-file", type=Path)
     parser.add_argument("--trust-file", type=Path)
-    parser.add_argument("command", choices=["status", "identity", "wifi", "broker", "pair"])
+    parser.add_argument("--save-settings-file", type=Path,
+                        help="Save entered Wi-Fi settings to a new private file for offline correction")
+    parser.add_argument("command", choices=["status", "identity", "wifi", "broker", "pair", "reconnect"])
     args = parser.parse_args(argv)
     try:
         if args.command == "pair" and args.trust_file is None:
@@ -152,11 +154,18 @@ def main(argv=None):
         trust = private_path(args.trust_file, args.private_root) if args.trust_file else None
         if trust is not None and trust.exists():
             raise ValueError("Choose a new trust file; existing pairings are preserved")
+        if args.save_settings_file:
+            if args.command != "wifi":
+                raise ValueError("Private settings export is available only during Wi-Fi entry")
+            write_private_json(private_path(args.save_settings_file, args.private_root), value)
         with usb.open_port(args.port) as connection:
             client = usb.Client(connection, args.profile)
             client.inspect()
             if args.command in ("status", "identity"):
                 output = client.settings(bootstrap=args.command == "identity")
+            elif args.command == "reconnect":
+                client.request(8)
+                output = dict(requested=True, saved_settings_changed=False, recovered="unconfirmed")
             else:
                 client.settings(bootstrap=True)
                 if args.command == "pair":

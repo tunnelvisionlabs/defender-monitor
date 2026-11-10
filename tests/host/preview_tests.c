@@ -280,6 +280,25 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < 5; ++i) monitor_preview_step();
         CHECK(fake_preview.draws == 1 && status().rendered == before.rendered);
         CHECK(status().last_rendered_capture_us == before.last_rendered_capture_us);
+    } else if (strcmp(scenario, "network_feedback_keeps_complete_image_and_source_freshness") == 0) {
+        start();
+        char address[] = "192.0.2.1";
+        monitor_preview_set_network("WIFI CONNECTED", address);
+        memset(address, 'x', sizeof(address) - 1); /* Setter owns a bounded copy. */
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(112, 32) == 0xffff); /* Visible first IPv4 separator. */
+        CHECK(fake_preview_pixel(24, 48) == 0x5a5a);
+        CHECK(fake_preview_pixel(215, 191) == 0x5a5a);
+        monitor_preview_set_network("WIFI FAILED", "NETWORK LOST");
+        fake_preview_verify_dma_ownership();
+        complete();
+        const int64_t observed = status().last_rendered_capture_us;
+        fake_preview.now_us += MONITOR_PREVIEW_MAX_AGE_US + 1;
+        monitor_preview_set_network("WIFI CONNECTED", "192.0.2.1");
+        monitor_preview_step();
+        CHECK(status().state == MONITOR_PREVIEW_STALE);
+        CHECK(fake_preview_pixel(100, 100) == 0);
+        CHECK(status().last_rendered_capture_us == observed);
     } else if (strcmp(scenario, "invalid_api_calls_preserve_initialized_preview") == 0) {
         start();
         CHECK(monitor_preview_init() == ESP_ERR_INVALID_STATE);

@@ -9,6 +9,7 @@
 #include "esp_random.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
 
 #define PROFILE "xiao-esp32s3-sense-ov3660-round-display"
 #define MAX_REVISION 2147483646
@@ -17,6 +18,35 @@ static cJSON *s_records[3];
 static esp_err_t s_errors[3], s_id_error, s_cfg_error;
 static char s_id[33], s_fingerprint[65];
 static bool s_initialized;
+static portMUX_TYPE s_wifi_lock = portMUX_INITIALIZER_UNLOCKED;
+static monitor_wifi_settings_t s_wifi;
+
+static void publish_wifi(void)
+{
+    monitor_wifi_settings_t next = {0};
+    next.valid = s_id_error == ESP_OK || (s_id_error == ESP_ERR_NVS_NOT_FOUND && s_records[0] == NULL);
+    next.valid = next.valid && (s_records[0] != NULL || s_errors[0] == ESP_ERR_NVS_NOT_FOUND);
+    if (s_records[0] != NULL) {
+        next.revision = (uint32_t)cJSON_GetObjectItemCaseSensitive(s_records[0], "revision")->valueint;
+        const cJSON *value = cJSON_GetObjectItemCaseSensitive(s_records[0], "value");
+        next.configured = !cJSON_IsNull(value);
+        if (next.configured) {
+            strcpy(next.ssid, cJSON_GetObjectItemCaseSensitive(value, "ssid")->valuestring);
+            strcpy(next.password, cJSON_GetObjectItemCaseSensitive(value, "password")->valuestring);
+        }
+    }
+    portENTER_CRITICAL(&s_wifi_lock);
+    s_wifi = next;
+    portEXIT_CRITICAL(&s_wifi_lock);
+}
+
+void monitor_settings_get_wifi(monitor_wifi_settings_t *output)
+{
+    if (output == NULL) return;
+    portENTER_CRITICAL(&s_wifi_lock);
+    *output = s_wifi;
+    portEXIT_CRITICAL(&s_wifi_lock);
+}
 
 static bool hex_string(const char *text, size_t length)
 {
@@ -213,6 +243,7 @@ void monitor_settings_init(void)
         }
         if (bytes != NULL) { memset(bytes, 0, size); free(bytes); }
     }
+    publish_wifi();
 }
 
 esp_err_t monitor_settings_bootstrap(void)
@@ -225,7 +256,7 @@ esp_err_t monitor_settings_bootstrap(void)
     esp_fill_random(random, sizeof(random));
     for (size_t i = 0; i < sizeof(random); ++i) snprintf(record + 3 + 2 * i, 3, "%02x", random[i]);
     const esp_err_t error = write_blob("monitor_id", "identity", record, 35);
-    if (error == ESP_OK) { memcpy(s_id, record + 3, 33); s_id_error = ESP_OK; }
+    if (error == ESP_OK) { memcpy(s_id, record + 3, 33); s_id_error = ESP_OK; publish_wifi(); }
     /* A failed save may have reached flash; never generate another ID this boot. */
     else s_id_error = error;
     return error;
@@ -269,6 +300,7 @@ size_t monitor_settings_save(unsigned kind, const char *json, size_t length, cha
                     if (index == 2) memcpy(s_fingerprint, fingerprint, sizeof(s_fingerprint));
                     saved = true;
                     ++current;
+                    if (index == 0) publish_wifi();
                 } else {
                     /* Preserve the last confirmed in-memory record, block further
                      * writes until reboot/readback resolves an uncertain commit. */
@@ -296,7 +328,7 @@ size_t monitor_settings_status(char *output, size_t capacity)
         "\"wifi\":{\"configured\":%s,\"revision\":%d,\"error\":%d},"
         "\"broker\":{\"configured\":%s,\"revision\":%d,\"error\":%d},"
         "\"pairing\":{\"configured\":%s,\"revision\":%d,\"error\":%d,\"server_name\":\"%s\",\"certificate_sha256\":\"%s\"},"
-        "\"application\":\"not_implemented\"}", s_id, s_id_error,
+        "\"application\":\"see_network_status\"}", s_id, s_id_error,
         wifi ? "true" : "false", revision(0), s_errors[0],
         broker ? "true" : "false", revision(1), s_errors[1],
         pair == NULL ? "false" : "true", revision(2), s_errors[2], name, s_fingerprint);

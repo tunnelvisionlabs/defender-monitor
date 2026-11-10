@@ -84,6 +84,13 @@ uploads. Tool tests cover the real USB setup client and private owner-file
 lifecycle. The [setup guide](../docs/device-setup.md) describes opt-in physical
 verification.
 
+Wi-Fi tests run the production event/deadline controller at the native station
+boundary. Preview coverage checks that network feedback preserves the image and
+source freshness. The opt-in `tests/hardware/wifi_connection.py` trial uses
+private credentials to verify correction, controlled station loss/recovery, and
+cold startup while capture/display advance. See
+[Wi-Fi evidence](../docs/wifi-connection.md).
+
 Add tests alongside the first behavior they protect. Use host tests for portable
 interpretation/model logic, external-boundary fakes for hardware and transport,
 and local broker/Home Assistant scenarios for interoperability when needed.

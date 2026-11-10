@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 #include "monitor_build.h"
 #include "monitor_preview.h"
+#include "monitor_wifi.h"
 
 typedef enum { FREE, REQUESTED, COPYING, READY, SENDING, CANCELLED } image_state_t;
 typedef struct { uint16_t length; char text[254]; } diagnostic_t;
@@ -141,6 +142,8 @@ static void inspect_info(uint32_t request_id)
     hex_boot(boot, capture.boot_id);
     const int64_t now = esp_timer_get_time();
     const int64_t age = capture.frames_delivered == 0 ? -1 : now - capture.last_capture_started_us;
+    char network[512];
+    if (monitor_wifi_status_json(network, sizeof(network)) == 0) strcpy(network, "null");
     const int length = snprintf((char *)s_tx_packet.payload, sizeof(s_tx_packet.payload),
         "{\"protocol\":1,\"project\":\"%s\",\"version\":\"%s\",\"idf\":\"%s\","
         "\"elf_sha256\":\"%s\",\"contract\":%s,\"boot_id\":\"%s\",\"uptime_us\":%" PRId64 ","
@@ -155,7 +158,7 @@ static void inspect_info(uint32_t request_id)
         "\"auto_exposure\":%d,\"auto_gain\":%d,\"auto_white_balance\":%d,"
         "\"exposure_control_value\":%d,\"gain_control_value\":%d},"
         "\"preview\":{\"ready\":%s,\"rendered\":%" PRIu64 ",\"state\":%d,\"pending\":%s},"
-        "\"calibration\":\"not_implemented\",\"network\":\"not_implemented\","
+        "\"calibration\":\"not_implemented\",\"network\":%s,"
         "\"free_internal\":%u,\"free_psram\":%u}",
         app->project_name, app->version, app->idf_ver, elf, monitor_build_contract(), boot, now,
         (int)s_chip.model, (unsigned)s_chip.revision, s_flash_bytes, (unsigned)esp_psram_get_size(),
@@ -170,6 +173,7 @@ static void inspect_info(uint32_t request_id)
         settings.auto_gain, settings.auto_white_balance, settings.exposure_control_value,
         settings.gain_control_value, preview.display_ready ? "true" : "false", preview.rendered,
         (int)preview.state, preview.transfer_pending ? "true" : "false",
+        network,
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     if (length < 0 || (size_t)length >= sizeof(s_tx_packet.payload)) {
@@ -256,6 +260,9 @@ static void handle_request(void)
         inspect_info(s_rx_packet.request_id);
     } else if (s_rx_packet.operation == INSPECT_IMAGE && s_rx_packet.length == 0) {
         inspect_image(s_rx_packet.request_id);
+    } else if (s_rx_packet.operation == INSPECT_RECONNECT && s_rx_packet.length == 0) {
+        monitor_wifi_request_reconnect();
+        send_packet(INSPECT_RESPONSE, INSPECT_RECONNECT, INSPECT_OK, s_rx_packet.request_id, NULL, 0);
     } else if ((s_rx_packet.operation == INSPECT_SETTINGS || s_rx_packet.operation == INSPECT_IDENTITY) && s_rx_packet.length == 0) {
         const bool ready = s_rx_packet.operation != INSPECT_IDENTITY || monitor_settings_bootstrap() == ESP_OK;
         const size_t length = monitor_settings_status((char *)s_tx_packet.payload, sizeof(s_tx_packet.payload));

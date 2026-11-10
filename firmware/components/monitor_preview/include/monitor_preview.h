@@ -87,3 +87,9 @@ void monitor_preview_step(void);
 
 /** Thread-safe snapshot from task context; NULL is invalid argument. */
 esp_err_t monitor_preview_get_status(monitor_preview_status_t *status);
+
+/** Thread-safe task-context copy of redacted uppercase network feedback.
+ * Lines are truncated to 24 characters; address punctuation is supported.
+ * No allocation/I/O, no source freshness change, and no camera image cropping.
+ */
+void monitor_preview_set_network(const char *state, const char *detail);

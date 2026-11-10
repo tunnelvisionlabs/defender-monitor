@@ -45,6 +45,17 @@ static monitor_preview_state_t s_drawn_state;
 static uint64_t s_drawn_sequence;
 static int64_t s_drawn_source_us;
 static uint8_t s_drawn_boot_id[MONITOR_CAMERA_BOOT_ID_BYTES];
+static char s_network[2][25];
+
+void monitor_preview_set_network(const char *state, const char *detail)
+{
+    char lines[2][25];
+    snprintf(lines[0], sizeof(lines[0]), "%.24s", state == NULL ? "" : state);
+    snprintf(lines[1], sizeof(lines[1]), "%.24s", detail == NULL ? "" : detail);
+    portENTER_CRITICAL(&s_lock);
+    memcpy(s_network, lines, sizeof(s_network));
+    portEXIT_CRITICAL(&s_lock);
+}
 
 esp_err_t monitor_preview_init(void)
 {
@@ -162,12 +173,20 @@ esp_err_t monitor_preview_capture_failed(esp_err_t error)
 static void compose(preview_slot_t *slot, monitor_preview_state_t state, int64_t now_us)
 {
     memset(s_canvas, 0, CANVAS_BYTES);
-    preview_text(s_canvas, 114, 17, "UP", 0xffff);
+    char network[2][25];
+    portENTER_CRITICAL(&s_lock);
+    memcpy(network, s_network, sizeof(network));
+    portEXIT_CRITICAL(&s_lock);
+    if (network[0][0] == 0) preview_text(s_canvas, 114, 17, "UP", 0xffff);
+    else {
+        preview_text(s_canvas, (240 - (unsigned)strlen(network[0]) * 6) / 2, 17, network[0], 0xffff);
+        preview_text(s_canvas, (240 - (unsigned)strlen(network[1]) * 6) / 2, 27, network[1], 0xffff);
+    }
     const char *title = "CAMERA PREVIEW";
     if (state == MONITOR_PREVIEW_WAITING) title = "WAITING";
     if (state == MONITOR_PREVIEW_STALE) title = "STALE";
     if (state == MONITOR_PREVIEW_CAPTURE_ERROR) title = "CAMERA ERROR";
-    preview_text(s_canvas, (240 - (unsigned)strlen(title) * 6) / 2, 35, title,
+    preview_text(s_canvas, (240 - (unsigned)strlen(title) * 6) / 2, 39, title,
                  state == MONITOR_PREVIEW_LIVE ? 0xffff : 0xf800);
     if (slot != NULL && state == MONITOR_PREVIEW_LIVE) {
         for (unsigned y = 0; y < MONITOR_PREVIEW_HEIGHT; ++y) {

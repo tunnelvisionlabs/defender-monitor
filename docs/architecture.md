@@ -24,14 +24,16 @@ borrows and releases it explicitly. `monitor_preview` copies a bounded thumbnail
 before that release; a separate display task owns native LCD operations and its
 DMA canvas. `monitor_inspect` serves USB inspection and a bounded requested
 image copy from its own task, without retaining the camera lease.
-Interpretation, calibration, and network transport remain unimplemented. See
+Interpretation, calibration, and reporting remain unimplemented. See
 [capture behavior](camera-capture.md) and [preview](preview-and-optics.md).
 
 The [local USB protocol](usb-inspection.md) is the first shared device
 connection for calibration and setup. `monitor_settings` now owns independent
 versioned identity, connection, and inspection-access records in native NVS,
-consumed by bounded [offline setup](device-setup.md) commands. Network clients,
-calibration mutation, and authenticated inspection remain planned.
+consumed by bounded [offline setup](device-setup.md) commands. `monitor_wifi`
+consumes coherent confirmed snapshots on its own task with native events and
+bounded retries. USB/display consume its redacted status. MQTT, calibration
+mutation, and authenticated inspection remain planned.
 
 ## Responsibilities
 
@@ -86,7 +88,7 @@ retained message proves that the panel is currently readable.
 
 The [firmware bundle](firmware-bundles.md) establishes the initial OTA-capable
 partition layout, reserved persistent regions, build contract, and generated
-distribution artifacts. Networking, calibration record schemas, OTA execution,
-and manual recovery remain their own implementation steps. The
-[USB installer](firmware-installation.md) now consumes the artifact and
-inspection contracts to validate writes and confirm local startup.
+distribution artifacts. Authenticated inspection, MQTT, calibration record
+schemas, OTA execution, and manual recovery remain their own implementation
+steps. The [USB installer](firmware-installation.md) now consumes the artifact
+and inspection contracts to validate writes and confirm local startup.

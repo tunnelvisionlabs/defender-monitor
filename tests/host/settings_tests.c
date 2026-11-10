@@ -133,6 +133,10 @@ int main(int argc, char **argv)
             assert(save(1, 0, wifi));
             check_state("wifi", 1, true);
             check_state("broker", 0, false);
+            monitor_wifi_settings_t snapshot;
+            monitor_settings_get_wifi(&snapshot);
+            assert(snapshot.valid && snapshot.configured && snapshot.revision == 1);
+            assert(strcmp(snapshot.ssid, "FictionalLab") == 0);
         } else if (strcmp(scenario, "replacement_preserves_identity_pairing_and_other_settings") == 0) {
             assert(save(3, 0, fixture_pairing));
             char *pair = malloc(8193); assert(pair != NULL);

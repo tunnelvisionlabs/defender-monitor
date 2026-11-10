@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #define MONITOR_SETTINGS_MAX 8192U
@@ -37,3 +38,17 @@ size_t monitor_settings_save(unsigned kind, const char *json, size_t length,
  * zero indicates insufficient capacity. Certificate fingerprint is public.
  */
 size_t monitor_settings_status(char *output, size_t capacity);
+
+typedef struct {
+    bool valid; /* Missing configuration is valid/unconfigured; corrupt data is not. */
+    bool configured;
+    uint32_t revision; /* Last confirmed saved Wi-Fi record, independent of pairing/broker. */
+    char ssid[33];
+    char password[65];
+} monitor_wifi_settings_t;
+
+/** Thread-safe bounded copy for the network owner. No storage I/O, allocation,
+ * or SDK Wi-Fi call. Copy credentials only to the network task; never log them.
+ * Unconfirmed writes preserve the last confirmed snapshot until restart.
+ */
+void monitor_settings_get_wifi(monitor_wifi_settings_t *output);

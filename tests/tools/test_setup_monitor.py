@@ -1,10 +1,13 @@
 """Production Windows setup/client behavior at serial and private-file boundaries."""
 import json
+import contextlib
+import io
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
 from cryptography import x509
@@ -25,6 +28,12 @@ class SetupPeer(SerialPeer):
                              for key in ("wifi", "broker", "pairing")})
         self.upload = bytearray()
         self.saved = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
 
     def write(self, data):
         for request in self.reader.feed(data):
@@ -62,6 +71,8 @@ class SetupPeer(SerialPeer):
                                                 certificate_sha256=cert.fingerprint(hashes.SHA256()).hex())
                         if self.behavior == "wrong_trust":
                             self.state[name]["certificate_sha256"] = "f" * 64
+            elif request.operation == 8:
+                pass
             else:
                 raise AssertionError("unexpected operation")
             self.enqueue(request, usb.RESPONSE, payload)
@@ -154,6 +165,33 @@ class SetupTests(unittest.TestCase):
         with self.assertRaises(usb.InspectionError):
             setup.configure(client, 1, None)
         self.assertEqual(peer.saved, [])
+
+    def test_private_recovery_file_is_explicit_and_cli_output_redacts_credentials(self):
+        _, peer = self.client()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            value = dict(ssid="FictionalLab", password="fictional-password")
+            source, backup = root / "input.json", root / "backup.json"
+            source.write_text(json.dumps(value))
+            output = io.StringIO()
+            with patch.object(usb, "open_port", return_value=peer), contextlib.redirect_stdout(output):
+                result = setup.main(["--port", "COM_TEST", "--profile", usb.PROFILE,
+                                     "--private-root", str(root), "--settings-file", str(source),
+                                     "--save-settings-file", str(backup), "wifi"])
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(backup.read_text()), value)
+            self.assertNotIn("FictionalLab", output.getvalue())
+            self.assertNotIn("fictional-password", output.getvalue())
+
+    def test_offline_reconnect_requests_recovery_without_writing_settings(self):
+        _, peer = self.client()
+        output = io.StringIO()
+        with patch.object(usb, "open_port", return_value=peer), contextlib.redirect_stdout(output):
+            result = setup.main(["--port", "COM_TEST", "--profile", usb.PROFILE, "reconnect"])
+        self.assertEqual(result, 0)
+        self.assertEqual(peer.saved, [])
+        self.assertFalse(json.loads(output.getvalue())["saved_settings_changed"])
+        self.assertEqual([p.operation for p in peer.requests], [usb.INFO, 8])
 
 
 if __name__ == "__main__":

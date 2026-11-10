@@ -1,9 +1,10 @@
 # Offline USB setup
 
 The Windows setup tool saves Wi-Fi, optional broker settings, and inspection
-pairing without rebuilding firmware or needing a network. These saved records do
-not establish a connection or start an inspection server yet. Capture and local
-preview continue during setup.
+pairing without rebuilding firmware or needing a network. Saving alone does not
+establish connection: [Wi-Fi](wifi-connection.md) separately applies confirmed
+settings and reports its outcome. No inspection server starts yet. Capture and
+local preview continue during setup.
 
 Use Python 3.12 and the pinned `tools/requirements.txt`, also included in
 bundles. Select the actual port/profile explicitly. Inspection checks the

@@ -16,6 +16,7 @@
 #include "monitor_inspect.h"
 #include "monitor_preview.h"
 #include "monitor_settings.h"
+#include "monitor_wifi.h"
 
 #if !CONFIG_SPIRAM || !CONFIG_SPIRAM_MODE_OCT || !CONFIG_ESPTOOLPY_FLASHSIZE_8MB || \
     !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -24,6 +25,28 @@
 
 static const char *TAG = "monitor";
 static TaskHandle_t s_preview_task;
+
+static void wifi_task(void *argument)
+{
+    (void)argument;
+    (void)monitor_wifi_init();
+    for (;;) {
+        monitor_wifi_step();
+        monitor_wifi_status_t status;
+        monitor_wifi_get_status(&status);
+        const char *title = status.state == MONITOR_WIFI_CONNECTED ? "WIFI CONNECTED" :
+                            status.state == MONITOR_WIFI_CONNECTING ? "WIFI CONNECTING" :
+                            status.state == MONITOR_WIFI_SETUP ? "WIFI SETUP NEEDED" : "WIFI FAILED";
+        char detail[25];
+        snprintf(detail, sizeof(detail), "%.24s", status.address[0] != 0 ? status.address : status.stage);
+        for (char *p = detail; *p != 0; ++p) {
+            if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+            else if (*p == '_') *p = ' ';
+        }
+        monitor_preview_set_network(title, detail);
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+}
 
 static void preview_task(void *argument)
 {
@@ -85,6 +108,10 @@ void app_main(void)
     ESP_LOGI(TAG, "capture_target=%ux%u RGB565 buffers=1 max_frame_age_us=%" PRId64,
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
     monitor_settings_init();
+    monitor_preview_set_network("WIFI FAILED", "NOT STARTED");
+    if (xTaskCreate(wifi_task, "network", 6144, NULL, 2, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Wi-Fi task allocation failed; local monitoring and USB remain available");
+    }
     const esp_err_t inspect_error = monitor_inspect_init();
     if (inspect_error != ESP_OK) {
         ESP_LOGE(TAG, "USB inspection unavailable: %s", esp_err_to_name(inspect_error));

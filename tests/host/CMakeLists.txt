@@ -107,6 +107,7 @@ set(preview_scenarios
     invalid_or_expired_source_is_not_published
     maximum_source_age_is_inclusive
     status_reads_and_ticks_do_not_renew_source
+    network_feedback_keeps_complete_image_and_source_freshness
     invalid_api_calls_preserve_initialized_preview
 )
 foreach(scenario IN LISTS preview_scenarios)
@@ -174,4 +175,37 @@ set(settings_scenarios
     upload_requires_complete_ordered_checked_unexpired_record)
 foreach(scenario IN LISTS settings_scenarios)
     add_test(NAME "settings.${scenario}" COMMAND settings_tests "${scenario}")
+endforeach()
+
+set(wifi_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_wifi")
+add_executable(wifi_tests "${wifi_component}/monitor_wifi.c" wifi_tests.c fakes/fake_wifi.c)
+target_include_directories(wifi_tests PRIVATE "${wifi_component}/include" "${wifi_component}"
+    "${settings_component}/include" fakes)
+set_target_properties(wifi_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(wifi_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(wifi_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+set(wifi_scenarios
+    missing_settings_need_setup_without_radio_connection
+    invalid_storage_stays_visible_without_connecting
+    driver_failure_does_not_claim_setup_or_connection
+    wifi_only_startup_requires_association_and_address
+    wrong_credentials_retry_with_capped_backoff
+    unavailable_ap_has_actionable_redacted_feedback
+    address_timeout_disconnects_before_retry
+    association_timeout_recovers_after_retry
+    network_loss_clears_address_and_recovers
+    unexpected_station_stop_cannot_remain_connected
+    offline_reconnect_preserves_settings_and_clears_address
+    address_loss_requires_new_address
+    changed_settings_wait_for_stop_and_apply_latest_snapshot
+    unconfigure_stops_radio_without_identity_or_pairing_mutation
+    stop_timeout_is_failure_instead_of_applying_over_live_radio
+    event_overflow_invalidates_connected_status
+    start_timeout_restarts_with_bounded_failure_feedback
+    apply_failure_does_not_confirm_revision_and_retries)
+foreach(scenario IN LISTS wifi_scenarios)
+    add_test(NAME "wifi.${scenario}" COMMAND wifi_tests "${scenario}")
 endforeach()

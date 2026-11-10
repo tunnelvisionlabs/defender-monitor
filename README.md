@@ -20,14 +20,14 @@ the orientation/color correction. The owner confirms upright, unmirrored
 UI/camera output and correct colors with USB pointing down on the current build.
 The proposed lens-to-panel target is 39–42 mm. Clean panel behavior is an
 owner-accepted design assumption based on desk testing; the initial shielded
-trial has not been performed. Final optical/enclosed checks remain planned, and
-Windows policy currently blocks the revised preview host tests. See
+trial has not been performed. Final optical/enclosed checks remain planned. The
+current native camera/preview/settings/Wi-Fi tests pass. See
 [preview and optical measurements](docs/preview-and-optics.md).
 
-Calibration, recognition, touch behavior, networking, MQTT publishing, and mount
-geometry are not implemented. There is no installable Home Assistant custom
-integration. See [camera capture](docs/camera-capture.md) for the implemented
-contract, bring-up targets, and remaining hardware checks.
+Calibration, recognition, touch behavior, MQTT publishing, and mount geometry
+are not implemented. There is no installable Home Assistant custom integration.
+See [camera capture](docs/camera-capture.md) for the implemented contract,
+bring-up targets, and remaining hardware checks.
 
 The build also produces validated [USB/OTA bundles](docs/firmware-bundles.md)
 with an OTA-ready flash layout and exact running-build identity. Wireless
@@ -40,8 +40,9 @@ information and owner-requested private images through a bounded local protocol.
 It requires an explicitly selected port and hardware profile.
 
 [Offline USB setup](docs/device-setup.md) saves Wi-Fi/optional broker settings,
-stable identity, and inspection pairing/trust. Networking and the authenticated
-inspection endpoint remain separate implementation steps.
+stable identity, and inspection pairing/trust. [Wi-Fi](docs/wifi-connection.md)
+connects independently with offline correction and local/USB status. The
+authenticated inspection endpoint remains a separate implementation step.
 
 The initial Home Assistant connection will use MQTT discovery through Home
 Assistant's existing MQTT integration. A broker is an additional deployment

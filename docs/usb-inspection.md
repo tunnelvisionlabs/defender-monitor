@@ -79,6 +79,10 @@ Commit has no payload and returns accepted/saved/applied JSON. Status and
 identity requests have no payload. See [offline setup](device-setup.md) for
 records, bounds, failure handling, and the authentication/trust contract.
 
+Operation 8 has no payload and requests a station reconnect without changing
+saved settings. Its empty response acknowledges the request; inspect the
+[network lifecycle](wifi-connection.md) for actual recovery.
+
 Each packet is COBS-encoded and terminated by zero. Decoded fields are:
 
 | Bytes     | Meaning                                         |
@@ -179,5 +183,6 @@ disconnect event.
 The local Windows cached compiler path crashed in the SDK RGB driver;
 compilation with `CCACHE_DISABLE=1` succeeded without changing the pinned SDK or
 its sources. This workaround is recorded in the parent implementation plan. The
-independent C camera/inspection checks pass locally; preview host execution
-remains subject to the previously recorded Windows policy limitation.
+independent C camera/inspection checks pass locally. Normal rebuilds and retries
+during Wi-Fi work also allowed current preview/settings/Wi-Fi host suites to
+execute successfully without Windows policy changes.

@@ -2,6 +2,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_random.h"
+#include "freertos/FreeRTOS.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -96,3 +97,5 @@ void esp_fill_random(void *output, size_t length)
     /* Deterministic SDK-boundary entropy for fictional tests only. */
     for (size_t i = 0; i < length; ++i) ((unsigned char *)output)[i] = (unsigned char)(i + 1);
 }
+void fake_enter_critical(portMUX_TYPE *lock) { (void)lock; }
+void fake_exit_critical(portMUX_TYPE *lock) { (void)lock; }

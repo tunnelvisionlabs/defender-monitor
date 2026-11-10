@@ -8,9 +8,10 @@ cold startup, and owner verification of orientation/colors with USB up. The
 current USB-down build compiles, passes USB-startup diagnostics, and has
 owner-confirmed upright, unmirrored output and correct colors. The owner accepts
 clean panel behavior as a provisional design assumption based on clean desk
-testing; the initial shielded 30-second check has not been performed. Windows
-Application Control currently prevents the revised preview host tests from
-executing; the camera host scenarios pass.
+testing; the initial shielded 30-second check has not been performed. Current
+camera and preview host scenarios now pass after normal Windows rebuild/retry.
+The preview accepts redacted [Wi-Fi status](wifi-connection.md) above the
+complete image; it does not own networking or change acquisition freshness.
 
 ## Preview behavior
 
