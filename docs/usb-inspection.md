@@ -71,6 +71,14 @@ and a stable OTA-data digest. The installer checks these against ROM reads to
 avoid overwriting an unconfirmed image or a changed boot selection. These are
 boot metadata observations, not an implemented OTA activation/health workflow.
 
+Setup operations 3–7 add redacted settings status, explicit identity creation,
+upload begin, ordered upload chunks, and commit. Begin carries a one-byte record
+kind (Wi-Fi 1, broker 2, pairing 3), little-endian 32-bit length, and CRC-32.
+Chunks carry a little-endian 32-bit offset followed by at most 1024 data bytes.
+Commit has no payload and returns accepted/saved/applied JSON. Status and
+identity requests have no payload. See [offline setup](device-setup.md) for
+records, bounds, failure handling, and the authentication/trust contract.
+
 Each packet is COBS-encoded and terminated by zero. Decoded fields are:
 
 | Bytes     | Meaning                                         |

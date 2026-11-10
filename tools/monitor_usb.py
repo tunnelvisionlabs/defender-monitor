@@ -145,12 +145,12 @@ class Client:
         self.pending = []
         self.request_id = secrets.randbelow(0xFFFFFFFE) + 1
 
-    def _start(self, operation):
+    def _start(self, operation, payload=b""):
         deadline = self.clock() + self.timeout_s
         self.request_id = self.request_id % 0xFFFFFFFF + 1
         self.pending.clear()
         # Leading delimiter also discards an interrupted previous request.
-        request = b"\0" + encode(Packet(REQUEST, operation, 0, self.request_id))
+        request = b"\0" + encode(Packet(REQUEST, operation, 0, self.request_id, payload))
         try:
             if self.port.write(request) != len(request):
                 raise InspectionError("Incomplete USB request write")
@@ -195,6 +195,26 @@ class Client:
             return info
         except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
             raise InspectionError("Malformed device inspection metadata") from error
+
+    def request(self, operation, payload=b""):
+        """Serialized setup request. Caller must inspect target before mutation."""
+        packet = self._next(operation, self._start(operation, payload))
+        if packet.kind != RESPONSE:
+            raise InspectionError("Expected setup response")
+        return packet.payload
+
+    def settings(self, bootstrap=False):
+        return json.loads(self.request(4 if bootstrap else 3))
+
+    def save_settings(self, kind, revision, value):
+        raw = json.dumps(dict(version=1, expected_revision=revision, value=value),
+                         separators=(",", ":"), ensure_ascii=True).encode()
+        if kind not in (1, 2, 3) or len(raw) > 8192:
+            raise InspectionError("Settings kind or encoded length is unsupported")
+        self.request(5, struct.pack("<BII", kind, len(raw), zlib.crc32(raw)))
+        for offset in range(0, len(raw), 1024):
+            self.request(6, struct.pack("<I", offset) + raw[offset:offset + 1024])
+        return json.loads(self.request(7))
 
     def capture(self):
         info = self.inspect()

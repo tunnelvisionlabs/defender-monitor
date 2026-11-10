@@ -15,6 +15,7 @@
 #include "monitor_build.h"
 #include "monitor_inspect.h"
 #include "monitor_preview.h"
+#include "monitor_settings.h"
 
 #if !CONFIG_SPIRAM || !CONFIG_SPIRAM_MODE_OCT || !CONFIG_ESPTOOLPY_FLASHSIZE_8MB || \
     !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -83,6 +84,7 @@ void app_main(void)
     }
     ESP_LOGI(TAG, "capture_target=%ux%u RGB565 buffers=1 max_frame_age_us=%" PRId64,
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
+    monitor_settings_init();
     const esp_err_t inspect_error = monitor_inspect_init();
     if (inspect_error != ESP_OK) {
         ESP_LOGE(TAG, "USB inspection unavailable: %s", esp_err_to_name(inspect_error));

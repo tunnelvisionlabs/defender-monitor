@@ -297,8 +297,8 @@ def create_bundle(build_directory, output):
         shutil.copyfile(__file__, root / "bundle_tool.py")
         shutil.copyfile(Path(__file__).with_name("monitor_usb.py"), root / "monitor_usb.py")
         shutil.copyfile(Path(__file__).with_name("install_firmware.py"), root / "install_firmware.py")
-        (root / "requirements.txt").write_text(
-            "esptool==" + ESPTOOL_VERSION + "\npyserial==3.5\n", encoding="utf-8")
+        shutil.copyfile(Path(__file__).with_name("setup_monitor.py"), root / "setup_monitor.py")
+        shutil.copyfile(Path(__file__).with_name("requirements.txt"), root / "requirements.txt")
         (root / "README.txt").write_text(
             "USB AND OTA FIRMWARE BUNDLE. Confirm the actual board/profile and port.\n"
             "Raw USB images are for initial installation; the installer also plans compatible updates.\n"
@@ -312,6 +312,8 @@ def create_bundle(build_directory, output):
             "Planning probes/restarts the target but does not change flash.\n"
             "The raw SDK usb/flash_args remains available for advanced service.\n"
             "Chip detection alone does not prove complete board identity.\n"
+            "Offline Wi-Fi/access setup: python setup_monitor.py --help\n"
+            "Keep settings and owner trust files in an explicit private local directory.\n"
             "OTA contains only the application; authenticated delivery/activation is not implemented.\n"
             "Checksums establish integrity, not publisher trust. Use a trusted artifact source.\n",
             encoding="utf-8")

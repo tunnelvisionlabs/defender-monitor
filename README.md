@@ -39,6 +39,10 @@ write plans, preserves declared data regions, and confirms local startup.
 information and owner-requested private images through a bounded local protocol.
 It requires an explicitly selected port and hardware profile.
 
+[Offline USB setup](docs/device-setup.md) saves Wi-Fi/optional broker settings,
+stable identity, and inspection pairing/trust. Networking and the authenticated
+inspection endpoint remain separate implementation steps.
+
 The initial Home Assistant connection will use MQTT discovery through Home
 Assistant's existing MQTT integration. A broker is an additional deployment
 prerequisite. Add a custom integration only if a demonstrated requirement cannot

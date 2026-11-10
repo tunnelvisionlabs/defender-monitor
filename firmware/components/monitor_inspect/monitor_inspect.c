@@ -1,5 +1,6 @@
 #include "monitor_inspect.h"
 #include "inspect_protocol.h"
+#include "settings_transfer.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -35,6 +36,7 @@ static inspect_packet_t s_rx_packet, s_tx_packet;
 static uint8_t s_rx_wire[INSPECT_WIRE_MAX], s_tx_wire[INSPECT_WIRE_MAX + 1];
 static uint32_t s_flash_bytes;
 static esp_chip_info_t s_chip;
+static settings_transfer_t *s_upload;
 
 static int diagnostic_printf(const char *format, va_list args)
 {
@@ -247,17 +249,36 @@ static void inspect_image(uint32_t request_id)
 static void handle_request(void)
 {
     if (s_rx_packet.type != INSPECT_REQUEST || s_rx_packet.request_id == 0 ||
-        s_rx_packet.status != 0 || s_rx_packet.length != 0) {
+        s_rx_packet.status != 0) {
         send_packet(INSPECT_RESPONSE, s_rx_packet.operation, INSPECT_BAD_REQUEST,
                     s_rx_packet.request_id, NULL, 0);
-    } else if (s_rx_packet.operation == INSPECT_INFO) {
+    } else if (s_rx_packet.operation == INSPECT_INFO && s_rx_packet.length == 0) {
         inspect_info(s_rx_packet.request_id);
-    } else if (s_rx_packet.operation == INSPECT_IMAGE) {
+    } else if (s_rx_packet.operation == INSPECT_IMAGE && s_rx_packet.length == 0) {
         inspect_image(s_rx_packet.request_id);
+    } else if ((s_rx_packet.operation == INSPECT_SETTINGS || s_rx_packet.operation == INSPECT_IDENTITY) && s_rx_packet.length == 0) {
+        const bool ready = s_rx_packet.operation != INSPECT_IDENTITY || monitor_settings_bootstrap() == ESP_OK;
+        const size_t length = monitor_settings_status((char *)s_tx_packet.payload, sizeof(s_tx_packet.payload));
+        send_packet(INSPECT_RESPONSE, s_rx_packet.operation, ready && length != 0 ? INSPECT_OK : INSPECT_NOT_READY,
+                    s_rx_packet.request_id, s_tx_packet.payload, length);
+    } else if (s_rx_packet.operation == INSPECT_SETTINGS_BEGIN || s_rx_packet.operation == INSPECT_SETTINGS_CHUNK) {
+        const bool ok = s_rx_packet.operation == INSPECT_SETTINGS_BEGIN ?
+            settings_transfer_begin(s_upload, s_rx_packet.payload, s_rx_packet.length, esp_timer_get_time()) :
+            settings_transfer_chunk(s_upload, s_rx_packet.payload, s_rx_packet.length, esp_timer_get_time());
+        send_packet(INSPECT_RESPONSE, s_rx_packet.operation, ok ? INSPECT_OK : INSPECT_BAD_REQUEST,
+                    s_rx_packet.request_id, NULL, 0);
+    } else if (s_rx_packet.operation == INSPECT_SETTINGS_COMMIT && s_rx_packet.length == 0 &&
+               settings_transfer_finish(s_upload, esp_timer_get_time())) {
+        const size_t length = monitor_settings_save(s_upload->kind, s_upload->bytes, s_upload->used,
+                                                    (char *)s_tx_packet.payload, sizeof(s_tx_packet.payload));
+        settings_transfer_clear(s_upload);
+        send_packet(INSPECT_RESPONSE, s_rx_packet.operation, length != 0 ? INSPECT_OK : INSPECT_NOT_READY,
+                    s_rx_packet.request_id, s_tx_packet.payload, length);
     } else {
         send_packet(INSPECT_RESPONSE, s_rx_packet.operation, INSPECT_BAD_REQUEST,
                     s_rx_packet.request_id, NULL, 0);
     }
+    memset(s_rx_packet.payload, 0, sizeof(s_rx_packet.payload));
 }
 
 static void usb_task(void *argument)
@@ -270,6 +291,7 @@ static void usb_task(void *argument)
         uint8_t incoming[64];
         const int received = usb_serial_jtag_read_bytes(incoming, sizeof(incoming), pdMS_TO_TICKS(20));
         const int64_t now = esp_timer_get_time();
+        settings_transfer_expire(s_upload, now);
         if (used != 0 && now - last_byte_us > INT64_C(1000000)) {
             used = 0;
             discard = true;
@@ -285,6 +307,8 @@ static void usb_task(void *argument)
                 else s_rx_wire[used++] = incoming[i];
             }
         }
+        memset(incoming, 0, sizeof(incoming));
+        if (used == 0) memset(s_rx_wire, 0, sizeof(s_rx_wire));
         diagnostic_t diagnostic;
         if (xQueueReceive(s_diagnostics, &diagnostic, 0) == pdTRUE) {
             send_packet(INSPECT_LOG, 0, INSPECT_OK, 0, diagnostic.text, diagnostic.length);
@@ -296,9 +320,11 @@ esp_err_t monitor_inspect_init(void)
 {
     if (s_initialized) return ESP_ERR_INVALID_STATE;
     s_image = heap_caps_malloc(MONITOR_CAMERA_FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_upload = heap_caps_calloc(1, sizeof(*s_upload), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_diagnostics = xQueueCreate(4, sizeof(diagnostic_t));
-    if (s_image == NULL || s_diagnostics == NULL) {
+    if (s_image == NULL || s_upload == NULL || s_diagnostics == NULL) {
         heap_caps_free(s_image);
+        heap_caps_free(s_upload);
         if (s_diagnostics != NULL) vQueueDelete(s_diagnostics);
         return ESP_ERR_NO_MEM;
     }
@@ -306,6 +332,7 @@ esp_err_t monitor_inspect_init(void)
     const esp_err_t error = usb_serial_jtag_driver_install(&config);
     if (error != ESP_OK) {
         heap_caps_free(s_image);
+        heap_caps_free(s_upload);
         vQueueDelete(s_diagnostics);
         return error;
     }
@@ -316,6 +343,7 @@ esp_err_t monitor_inspect_init(void)
     if (xTaskCreate(usb_task, "inspection", 16384, NULL, 1, NULL) != pdPASS) {
         usb_serial_jtag_driver_uninstall();
         heap_caps_free(s_image);
+        heap_caps_free(s_upload);
         vQueueDelete(s_diagnostics);
         return ESP_ERR_NO_MEM;
     }

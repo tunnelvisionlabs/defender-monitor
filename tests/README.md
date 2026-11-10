@@ -76,6 +76,14 @@ formats/bootloaders, interrupted transfer, failed verification, and wrong/frozen
 startup confirmation. No test scans or accesses physical devices. See the
 [installer](../docs/firmware-installation.md) for opt-in hardware validation.
 
+Settings tests reuse the pinned SDK's JSON/TLS sources, with NVS and entropy
+fakes. Set `IDF_PATH` (or CMake `MONITOR_IDF_PATH`) to that SDK and use its
+Python environment for ephemeral fictional fixture generation. They cover
+validation, protected records, failed saves, explicit re-pairing, and bounded
+uploads. Tool tests cover the real USB setup client and private owner-file
+lifecycle. The [setup guide](../docs/device-setup.md) describes opt-in physical
+verification.
+
 Add tests alongside the first behavior they protect. Use host tests for portable
 interpretation/model logic, external-boundary fakes for hardware and transport,
 and local broker/Home Assistant scenarios for interoperability when needed.

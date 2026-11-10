@@ -125,3 +125,53 @@ else()
     target_compile_options(inspect_protocol_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 add_test(NAME inspection.protocol_boundary_scenarios COMMAND inspect_protocol_tests)
+
+# Reuse the pinned SDK's real JSON and TLS libraries. Only flash/entropy are
+# simulated; malformed certificates and mismatched keys use production crypto.
+set(MONITOR_IDF_PATH "$ENV{IDF_PATH}" CACHE PATH "Pinned ESP-IDF source directory")
+if(NOT EXISTS "${MONITOR_IDF_PATH}/components/json/cJSON/cJSON.c")
+    message(FATAL_ERROR "Set IDF_PATH or MONITOR_IDF_PATH to the pinned SDK for settings tests.")
+endif()
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+add_subdirectory("${MONITOR_IDF_PATH}/components/mbedtls/mbedtls" mbedtls EXCLUDE_FROM_ALL)
+set(settings_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_settings")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/settings_fixture.h"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/make_settings_fixture.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/settings_fixture.h"
+    DEPENDS make_settings_fixture.py "${CMAKE_CURRENT_LIST_DIR}/../../tools/setup_monitor.py")
+add_executable(settings_tests
+    "${settings_component}/monitor_settings.c" "${settings_component}/settings_crypto.c"
+    "${MONITOR_IDF_PATH}/components/json/cJSON/cJSON.c"
+    "${inspect_component}/settings_transfer.c" "${inspect_component}/inspect_protocol.c"
+    settings_tests.c fakes/fake_settings.c "${CMAKE_CURRENT_BINARY_DIR}/settings_fixture.h")
+target_include_directories(settings_tests PRIVATE "${settings_component}/include"
+    "${settings_component}" "${inspect_component}" fakes "${MONITOR_IDF_PATH}/components/json/cJSON"
+    "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(settings_tests PRIVATE mbedx509 mbedcrypto)
+set_target_properties(settings_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(settings_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(settings_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+set(settings_scenarios
+    absent_settings_require_explicit_identity
+    wifi_only_save_has_no_broker_or_secret_readback
+    replacement_preserves_identity_pairing_and_other_settings
+    invalid_replacements_never_write
+    unsupported_or_corrupt_records_are_not_replaced
+    unsupported_settings_cannot_be_replaced
+    initialization_failure_never_erases_or_regenerates
+    failed_identity_save_cannot_regenerate_this_boot
+    interrupted_save_preserves_confirmed_record_and_blocks_retry
+    failed_blob_write_preserves_confirmed_record
+    saved_records_reload_without_identity_change
+    re_pair_changes_access_without_changing_identity
+    invalid_certificate_key_or_identity_never_replaces_pairing
+    upload_requires_complete_ordered_checked_unexpired_record)
+foreach(scenario IN LISTS settings_scenarios)
+    add_test(NAME "settings.${scenario}" COMMAND settings_tests "${scenario}")
+endforeach()

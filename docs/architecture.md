@@ -28,8 +28,10 @@ Interpretation, calibration, and network transport remain unimplemented. See
 [capture behavior](camera-capture.md) and [preview](preview-and-optics.md).
 
 The [local USB protocol](usb-inspection.md) is the first shared device
-connection for calibration and setup. It currently supports inspection only;
-neither mutation commands nor persistent configuration are implemented.
+connection for calibration and setup. `monitor_settings` now owns independent
+versioned identity, connection, and inspection-access records in native NVS,
+consumed by bounded [offline setup](device-setup.md) commands. Network clients,
+calibration mutation, and authenticated inspection remain planned.
 
 ## Responsibilities
 
@@ -84,7 +86,7 @@ retained message proves that the panel is currently readable.
 
 The [firmware bundle](firmware-bundles.md) establishes the initial OTA-capable
 partition layout, reserved persistent regions, build contract, and generated
-distribution artifacts. Networking, credential/calibration record schemas, OTA
-execution, and manual recovery remain their own implementation steps. The
+distribution artifacts. Networking, calibration record schemas, OTA execution,
+and manual recovery remain their own implementation steps. The
 [USB installer](firmware-installation.md) now consumes the artifact and
 inspection contracts to validate writes and confirm local startup.
