@@ -10,6 +10,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #define PROFILE "xiao-esp32s3-sense-ov3660-round-display"
 #define MAX_REVISION 2147483646
@@ -20,6 +21,58 @@ static char s_id[33], s_fingerprint[65];
 static bool s_initialized;
 static portMUX_TYPE s_wifi_lock = portMUX_INITIALIZER_UNLOCKED;
 static monitor_wifi_settings_t s_wifi;
+static monitor_inspection_access_t s_access;
+static SemaphoreHandle_t s_access_mutex;
+static uint32_t s_access_revision;
+static char s_public_id[33];
+
+static void publish_access(void)
+{
+    portENTER_CRITICAL(&s_wifi_lock);
+    s_access_revision = s_records[2] == NULL ? 0 :
+        (uint32_t)cJSON_GetObjectItemCaseSensitive(s_records[2], "revision")->valueint;
+    memcpy(s_public_id, s_id, sizeof(s_id));
+    portEXIT_CRITICAL(&s_wifi_lock);
+    if (s_access_mutex == NULL) return;
+    if (xSemaphoreTake(s_access_mutex, pdMS_TO_TICKS(100)) != pdTRUE) return;
+    memset(&s_access, 0, sizeof(s_access));
+    s_access.error = s_errors[2];
+    memcpy(s_access.logical_id, s_id, sizeof(s_id));
+    if (s_records[2] != NULL) {
+        s_access.revision = (uint32_t)cJSON_GetObjectItemCaseSensitive(s_records[2], "revision")->valueint;
+        const cJSON *value = cJSON_GetObjectItemCaseSensitive(s_records[2], "value");
+        strcpy(s_access.server_name, cJSON_GetObjectItemCaseSensitive(value, "server_name")->valuestring);
+        strcpy(s_access.certificate, cJSON_GetObjectItemCaseSensitive(value, "certificate")->valuestring);
+        strcpy(s_access.private_key, cJSON_GetObjectItemCaseSensitive(value, "private_key")->valuestring);
+        strcpy(s_access.access_token, cJSON_GetObjectItemCaseSensitive(value, "access_token")->valuestring);
+    }
+    xSemaphoreGive(s_access_mutex);
+}
+
+esp_err_t monitor_settings_get_access(monitor_inspection_access_t *output)
+{
+    if (output == NULL) return ESP_ERR_INVALID_ARG;
+    if (s_access_mutex == NULL) return ESP_ERR_NO_MEM;
+    if (xSemaphoreTake(s_access_mutex, pdMS_TO_TICKS(100)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    *output = s_access;
+    xSemaphoreGive(s_access_mutex);
+    return output->revision == monitor_settings_access_revision() ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+uint32_t monitor_settings_access_revision(void)
+{
+    portENTER_CRITICAL(&s_wifi_lock);
+    const uint32_t revision = s_access_revision;
+    portEXIT_CRITICAL(&s_wifi_lock);
+    return revision;
+}
+
+void monitor_settings_get_identity(char output[33])
+{
+    portENTER_CRITICAL(&s_wifi_lock);
+    memcpy(output, s_public_id, sizeof(s_public_id));
+    portEXIT_CRITICAL(&s_wifi_lock);
+}
 
 static void publish_wifi(void)
 {
@@ -216,6 +269,7 @@ void monitor_settings_init(void)
 {
     if (s_initialized) return;
     s_initialized = true;
+    s_access_mutex = xSemaphoreCreateMutex();
     s_id_error = nvs_flash_init_partition("monitor_id");
     s_cfg_error = nvs_flash_init_partition("monitor_cfg");
     char *bytes = NULL;
@@ -244,6 +298,7 @@ void monitor_settings_init(void)
         if (bytes != NULL) { memset(bytes, 0, size); free(bytes); }
     }
     publish_wifi();
+    publish_access();
 }
 
 esp_err_t monitor_settings_bootstrap(void)
@@ -256,7 +311,7 @@ esp_err_t monitor_settings_bootstrap(void)
     esp_fill_random(random, sizeof(random));
     for (size_t i = 0; i < sizeof(random); ++i) snprintf(record + 3 + 2 * i, 3, "%02x", random[i]);
     const esp_err_t error = write_blob("monitor_id", "identity", record, 35);
-    if (error == ESP_OK) { memcpy(s_id, record + 3, 33); s_id_error = ESP_OK; publish_wifi(); }
+    if (error == ESP_OK) { memcpy(s_id, record + 3, 33); s_id_error = ESP_OK; publish_wifi(); publish_access(); }
     /* A failed save may have reached flash; never generate another ID this boot. */
     else s_id_error = error;
     return error;
@@ -301,6 +356,7 @@ size_t monitor_settings_save(unsigned kind, const char *json, size_t length, cha
                     saved = true;
                     ++current;
                     if (index == 0) publish_wifi();
+                    if (index == 2) publish_access();
                 } else {
                     /* Preserve the last confirmed in-memory record, block further
                      * writes until reboot/readback resolves an uncertain commit. */

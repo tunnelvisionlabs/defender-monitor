@@ -115,6 +115,8 @@ void app_main(void)
     const esp_err_t inspect_error = monitor_inspect_init();
     if (inspect_error != ESP_OK) {
         ESP_LOGE(TAG, "USB inspection unavailable: %s", esp_err_to_name(inspect_error));
+    } else if (monitor_inspect_network_init() != ESP_OK) {
+        ESP_LOGE(TAG, "Network inspection unavailable; USB remains usable");
     }
 
     int64_t previous_report_us = esp_timer_get_time();

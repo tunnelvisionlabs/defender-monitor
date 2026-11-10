@@ -14,8 +14,10 @@ executes production capture code with SDK-boundary fakes and the pinned driver's
 real public headers. Preview tests execute production scaling, mailbox,
 composition, and freshness behavior against a strict LCD-transfer fake. CI
 defines compilation and host execution separately. None establishes physical
-capture, image quality, or recognition accuracy. There is no panel corpus,
-live-device harness, or recognition benchmark yet.
+capture, image quality, or recognition accuracy. Shared inspection tests cover
+snapshot ownership and authorization, while controlled real TLS peers exercise
+client verification and interruptions. Opt-in hardware scripts record physical
+evidence separately. There is no recognition corpus or benchmark yet.
 
 Documentation-only work needs review and applicable formatting/link checks,
 without tests that assert prose or placeholder file existence. Add test

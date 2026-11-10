@@ -3,6 +3,7 @@
 #include "nvs_flash.h"
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -99,3 +100,14 @@ void esp_fill_random(void *output, size_t length)
 }
 void fake_enter_critical(portMUX_TYPE *lock) { (void)lock; }
 void fake_exit_critical(portMUX_TYPE *lock) { (void)lock; }
+static int mutex_taken;
+SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &mutex_taken; }
+int xSemaphoreTake(SemaphoreHandle_t handle, unsigned ticks)
+{
+    (void)ticks;
+    int *taken = handle;
+    if (*taken) return 0;
+    *taken = 1;
+    return pdTRUE;
+}
+int xSemaphoreGive(SemaphoreHandle_t handle) { *(int *)handle = 0; return pdTRUE; }

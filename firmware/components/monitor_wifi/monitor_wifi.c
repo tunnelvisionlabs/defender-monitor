@@ -252,7 +252,7 @@ size_t monitor_wifi_status_json(char *output, size_t capacity)
     const int count = snprintf(output, capacity,
         "{\"state\":\"%s\",\"stage\":\"%s\",\"address\":\"%s\",\"saved_revision\":%" PRIu32
         ",\"applied_revision\":%" PRIu32 ",\"attempts\":%" PRIu32 ",\"retry_in_ms\":%" PRIu32
-        ",\"error\":%d,\"disconnect_reason\":%u,\"inspection\":\"not_implemented\",\"mqtt\":\"not_implemented\"}",
+        ",\"error\":%d,\"disconnect_reason\":%u,\"inspection\":\"see_https_status\",\"mqtt\":\"not_implemented\"}",
         state, status.stage, status.address, status.saved_revision, status.applied_revision,
         status.attempts, status.retry_in_ms, status.error, status.disconnect_reason);
     return count > 0 && (size_t)count < capacity ? (size_t)count : 0;

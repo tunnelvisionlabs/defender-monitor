@@ -296,6 +296,7 @@ def create_bundle(build_directory, output):
         (root / "usb/flash_args").write_text(flash_arguments(manifest), encoding="utf-8")
         shutil.copyfile(__file__, root / "bundle_tool.py")
         shutil.copyfile(Path(__file__).with_name("monitor_usb.py"), root / "monitor_usb.py")
+        shutil.copyfile(Path(__file__).with_name("monitor_network.py"), root / "monitor_network.py")
         shutil.copyfile(Path(__file__).with_name("install_firmware.py"), root / "install_firmware.py")
         shutil.copyfile(Path(__file__).with_name("setup_monitor.py"), root / "setup_monitor.py")
         shutil.copyfile(Path(__file__).with_name("requirements.txt"), root / "requirements.txt")

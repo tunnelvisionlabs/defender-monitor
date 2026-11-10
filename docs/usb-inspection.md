@@ -5,6 +5,11 @@ controls, acquisition progress, and preview progress without Wi-Fi. It can also
 request one complete native camera image. It does not flash, reset, calibrate,
 configure connections, or create a persistent identity.
 
+The same tool and response validation also support
+[authenticated HTTPS](wifi-inspection.md). Both transports share one fixed
+snapshot; conflicting image requests receive busy. Offline USB setup remains
+available independently of the network listener.
+
 ## Owner workflow
 
 Use Python 3.12 and the pinned requirements in an isolated environment, or the
@@ -133,10 +138,10 @@ frames.
 
 This is an unauthenticated physical USB inspection interface. Framing provides
 integrity, not secrecy or authenticated owner identity. Anyone with port access
-can request an image. Credential entry and calibration mutation are not
-implemented. Their later commands must reuse versioned framing, keep secrets out
-of arguments/logs/responses, and accurately describe physical access and
-flash-storage protection. Boot tokens are not credentials or stable identity.
+can request an image. [Offline setup](device-setup.md) now handles credential
+entry and pairing through the same versioned framing, with private input and
+redacted responses. Calibration mutation remains planned. Boot tokens are not
+credentials or stable identity; stored-secret protection is described in setup.
 
 ## Verification
 

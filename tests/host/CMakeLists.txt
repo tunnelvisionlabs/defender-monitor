@@ -209,3 +209,34 @@ set(wifi_scenarios
 foreach(scenario IN LISTS wifi_scenarios)
     add_test(NAME "wifi.${scenario}" COMMAND wifi_tests "${scenario}")
 endforeach()
+
+add_executable(inspection_service_tests "${inspect_component}/inspect_service.c"
+    "${inspect_component}/inspect_http.c" "${inspect_component}/inspect_protocol.c"
+    inspection_service_tests.c fakes/fake_inspection.c)
+target_include_directories(inspection_service_tests PRIVATE "${inspect_component}"
+    "${camera_component}/include" "${settings_component}/include" fakes)
+set_target_properties(inspection_service_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(inspection_service_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(inspection_service_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+set(inspection_scenarios
+    snapshot_copy_survives_camera_buffer_reuse
+    conflicting_transports_cannot_acquire_another_snapshot
+    interrupted_writer_releases_snapshot_for_new_request
+    slow_writer_deadline_releases_snapshot
+    capture_timeout_releases_pending_request
+    stale_copy_is_never_presented_as_a_current_snapshot
+    malformed_source_cannot_complete_pending_snapshot
+    authorized_http_snapshot_uses_shared_response_contract
+    unauthorized_request_never_reads_body_or_acquires_image
+    overlong_bearer_is_not_a_valid_token_prefix
+    re_pair_invalidates_old_credentials_before_listener_restart
+    oversized_body_is_rejected_without_reading
+    remote_setup_operation_is_rejected_without_mutation
+    truncated_http_body_cannot_start_a_snapshot
+    lost_connection_before_request_cannot_acquire_a_snapshot)
+foreach(scenario IN LISTS inspection_scenarios)
+    add_test(NAME "inspection_service.${scenario}" COMMAND inspection_service_tests "${scenario}")
+endforeach()

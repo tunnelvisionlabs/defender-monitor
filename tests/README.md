@@ -91,6 +91,14 @@ private credentials to verify correction, controlled station loss/recovery, and
 cold startup while capture/display advance. See
 [Wi-Fi evidence](../docs/wifi-connection.md).
 
+Shared inspection tests exercise production snapshot ownership, deadlines,
+cross-transport conflicts, and HTTP authorization at camera/clock/HTTP
+boundaries. Network client tests use real localhost TLS and HTTP with ephemeral
+fictional certificates. They test certificate/hostname/time rejection, logical
+identity, build/profile matching, complete HTTP/image framing, and reconnects.
+The opt-in `tests/hardware/wifi_inspection.py` separately checks the actual
+paired monitor; see [HTTPS inspection](../docs/wifi-inspection.md).
+
 Add tests alongside the first behavior they protect. Use host tests for portable
 interpretation/model logic, external-boundary fakes for hardware and transport,
 and local broker/Home Assistant scenarios for interoperability when needed.

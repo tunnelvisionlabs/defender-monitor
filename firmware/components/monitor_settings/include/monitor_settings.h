@@ -52,3 +52,23 @@ typedef struct {
  * Unconfirmed writes preserve the last confirmed snapshot until restart.
  */
 void monitor_settings_get_wifi(monitor_wifi_settings_t *output);
+
+typedef struct {
+    uint32_t revision;
+    esp_err_t error; /* NOT_FOUND means unpaired; other errors are not defaults. */
+    char logical_id[33], server_name[65];
+    char certificate[2049], private_key[1025], access_token[65];
+} monitor_inspection_access_t;
+
+/** Coherent saved-access copy for the HTTPS owner. Never expose returned key or
+ * token through diagnostics. May wait up to 100 ms for the short cache mutex;
+ * performs no NVS I/O and retains no caller pointer. ESP_OK means copy obtained;
+ * inspect output.error separately. Failed saves preserve the confirmed cache.
+ */
+esp_err_t monitor_settings_get_access(monitor_inspection_access_t *output);
+/** Small thread-safe public metadata snapshots. Zero revision means unpaired.
+ * A changed revision invalidates old credentials immediately, before restart
+ * of the HTTPS listener. Identity is empty before explicit first setup.
+ */
+uint32_t monitor_settings_access_revision(void);
+void monitor_settings_get_identity(char output[33]);

@@ -41,8 +41,9 @@ It requires an explicitly selected port and hardware profile.
 
 [Offline USB setup](docs/device-setup.md) saves Wi-Fi/optional broker settings,
 stable identity, and inspection pairing/trust. [Wi-Fi](docs/wifi-connection.md)
-connects independently with offline correction and local/USB status. The
-authenticated inspection endpoint remains a separate implementation step.
+connects independently with offline correction and local/USB status.
+[Authenticated Wi-Fi inspection](docs/wifi-inspection.md) shares the same image
+and device contracts, using saved owner trust without MQTT or Home Assistant.
 
 The initial Home Assistant connection will use MQTT discovery through Home
 Assistant's existing MQTT integration. A broker is an additional deployment

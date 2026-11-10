@@ -3,8 +3,9 @@
 The Windows setup tool saves Wi-Fi, optional broker settings, and inspection
 pairing without rebuilding firmware or needing a network. Saving alone does not
 establish connection: [Wi-Fi](wifi-connection.md) separately applies confirmed
-settings and reports its outcome. No inspection server starts yet. Capture and
-local preview continue during setup.
+settings and reports its outcome. [Authenticated inspection](wifi-inspection.md)
+starts separately once Wi-Fi and saved pairing are ready. Capture and local
+preview continue during setup.
 
 Use Python 3.12 and the pinned `tools/requirements.txt`, also included in
 bundles. Select the actual port/profile explicitly. Inspection checks the
@@ -66,7 +67,7 @@ fingerprint, logical identity, supported profile, and private access token. It
 contains no server private key. The private key is sent over USB and saved on
 the device.
 
-The future client must verify TLS against this saved certificate and DNS name,
+The inspection client verifies TLS against this saved certificate and DNS name,
 including normal time checks, while using an explicitly selected routing
 address. An address or Wi-Fi connection alone is not authentication. The
 `.local` certificate name does not imply mDNS exists. No shared firmware key,
@@ -80,7 +81,7 @@ becomes `confirmed` only after a saved revision and matching public
 identity/fingerprint readback. A lost reply/save failure retains the pending
 file. After restarting, compare `status` with its identity, server name, and
 fingerprint before retrying or re-pairing. Confirmation proves USB provisioning;
-the authenticated network endpoint is a later step.
+HTTPS readiness and an authenticated request establish network inspection.
 
 Keep owner files/settings in ignored `local/`. `--private-root` selects another
 explicit private directory, including in an extracted bundle. File arguments

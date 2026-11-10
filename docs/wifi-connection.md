@@ -2,9 +2,10 @@
 
 `monitor_wifi` applies confirmed saved Wi-Fi settings on its own task,
 independent of capture, preview, USB, MQTT, and Home Assistant. It uses native
-ESP-IDF station events and DHCP/IPv4. No AP, MQTT client, mDNS, or authenticated
-inspection server is started. Attach the supplied antenna. The baseline is 2.4
-GHz WPA2/WPA3 Personal; open, WPA-only, and enterprise networks are unsupported.
+ESP-IDF station events and DHCP/IPv4. It starts no AP, MQTT client, or mDNS.
+[Authenticated inspection](wifi-inspection.md) owns its separate HTTPS
+lifecycle. Attach the supplied antenna. The baseline is 2.4 GHz WPA2/WPA3
+Personal; open, WPA-only, and enterprise networks are unsupported.
 
 Use [USB setup](device-setup.md) to correct settings offline. Saving, applying a
 revision, and obtaining an address are distinct outcomes. A replacement stops
@@ -50,7 +51,8 @@ Wi-Fi-only connection, bad-credential correction over USB, and recovery from a
 controlled native station disconnect. The AP was not stopped or reconfigured.
 Capture/display advanced throughout. At least 29,039 free internal bytes were
 observed: a sample minimum, not a worst-case reserve or proof TLS fits.
-Authenticated inspection must budget and measure additional internal/PSRAM use.
+Subsequent [HTTPS work](wifi-inspection.md) budgets and measures its additional
+internal/PSRAM use separately.
 
 The owner-confirmed five-second USB power interruption passed: a new session
 reloaded settings, reconnected, and advanced camera/display counters during the

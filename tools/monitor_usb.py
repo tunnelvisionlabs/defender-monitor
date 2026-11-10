@@ -101,9 +101,10 @@ def decode(wire):
 class FrameReader:
     """Bounded resynchronization; diagnostic/boot noise cannot grow storage."""
 
-    def __init__(self):
+    def __init__(self, strict=False):
         self.buffer = bytearray()
         self.discard = False
+        self.strict = strict
 
     def feed(self, incoming):
         packets = []
@@ -113,11 +114,14 @@ class FrameReader:
                     try:
                         packets.append(decode(self.buffer))
                     except MalformedFrame:
-                        pass
+                        if self.strict:
+                            raise InspectionError("Malformed HTTPS protocol frame") from None
                 self.buffer.clear()
                 self.discard = False
             elif not self.discard:
                 if len(self.buffer) >= MAX_WIRE - 1:
+                    if self.strict:
+                        raise InspectionError("Oversized HTTPS protocol frame")
                     self.buffer.clear()
                     self.discard = True
                 else:
@@ -126,7 +130,7 @@ class FrameReader:
 
 
 class Client:
-    """One serialized request at a time on an already-open serial boundary.
+    """One serialized request at a time on a USB or verified HTTPS boundary.
 
     Does not reset/provision/flash the peer. Reads are bounded by transport's
     short timeout and an overall deadline. Every image request inspects the
@@ -138,10 +142,11 @@ class Client:
         if profile != PROFILE:
             raise InspectionError("Unsupported selected hardware profile")
         self.port, self.profile, self.expected_elf, self.clock = serial_port, profile, expected_elf, clock
-        if not 0 < timeout_s <= 15:
-            raise InspectionError("Request timeout must be between zero and 15 seconds")
+        if not 0 < timeout_s <= 20:
+            raise InspectionError("Request timeout must be between zero and 20 seconds")
         self.timeout_s = timeout_s
-        self.reader = FrameReader()
+        self.expected_identity = getattr(serial_port, "logical_id", None)
+        self.reader = FrameReader(strict=getattr(serial_port, "strict_frames", False))
         self.pending = []
         self.request_id = secrets.randbelow(0xFFFFFFFE) + 1
 
@@ -192,9 +197,18 @@ class Client:
                 raise PeerMismatch("Device profile, build, or protocol mismatch")
             if self.expected_elf is not None and info["elf_sha256"] != self.expected_elf:
                 raise PeerMismatch("Running build differs from selected bundle")
+            if self.expected_identity is not None and info.get("logical_id") != self.expected_identity:
+                raise PeerMismatch("Authenticated monitor identity differs from the owner trust")
+            self._finish()
             return info
         except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
             raise InspectionError("Malformed device inspection metadata") from error
+
+    def _finish(self):
+        if hasattr(self.port, "finish"):
+            if self.pending or self.reader.buffer or self.reader.discard:
+                raise InspectionError("Trailing HTTPS protocol data")
+            self.port.finish()
 
     def request(self, operation, payload=b""):
         """Serialized setup request. Caller must inspect target before mutation."""
@@ -218,6 +232,7 @@ class Client:
 
     def capture(self):
         info = self.inspect()
+        requested = self.clock()
         deadline = self._start(IMAGE)
         response = self._next(IMAGE, deadline)
         if response.kind != RESPONSE:
@@ -241,7 +256,9 @@ class Client:
                 if (len(pixels) != IMAGE_BYTES or len(packet.payload) != 4 or
                         struct.unpack("<I", packet.payload)[0] != zlib.crc32(pixels)):
                     raise InspectionError("Incomplete image or final CRC mismatch")
-                return dict(metadata, build_elf_sha256=info["elf_sha256"]), bytes(pixels)
+                self._finish()
+                return dict(metadata, build_elf_sha256=info["elf_sha256"],
+                            request_elapsed_us=max(0, int((self.clock() - requested) * 1_000_000))), bytes(pixels)
             if packet.kind != DATA or not 4 < len(packet.payload) <= 1028:
                 raise InspectionError("Invalid image chunk")
             offset = struct.unpack_from("<I", packet.payload)[0]
@@ -305,7 +322,12 @@ def open_port(port):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--port", help="Explicit native USB port")
+    target.add_argument("--address", help="Explicit Wi-Fi routing address; identity comes from saved trust")
+    parser.add_argument("--trust-file", type=Path)
+    parser.add_argument("--https-port", type=int, default=443)
+    parser.add_argument("--private-root", type=Path, default=Path(__file__).resolve().parents[1] / "local")
     parser.add_argument("--profile", required=True, choices=[PROFILE])
     parser.add_argument("--bundle", type=Path, help="Require this verified bundle's exact running build")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -324,8 +346,19 @@ def main(argv=None):
             if manifest["build"]["contract"]["hardware_profile"] != args.profile:
                 raise InspectionError("Selected bundle/profile mismatch")
             expected_elf = manifest["build"]["elf_sha256"]
-        with open_port(args.port) as port:
-            client = Client(port, args.profile, expected_elf)
+        if args.command == "image":
+            from setup_monitor import private_path
+            args.output = private_path(args.output, args.private_root)
+        if args.address:
+            from monitor_network import Connection, load_trust
+            from setup_monitor import private_path
+            if args.trust_file is None:
+                raise InspectionError("Wi-Fi inspection requires an explicit private owner trust file")
+            connection = Connection(args.address, load_trust(private_path(args.trust_file, args.private_root)), args.https_port)
+        else:
+            connection = open_port(args.port)
+        with connection as port:
+            client = Client(port, args.profile, expected_elf, timeout_s=20 if args.address else 15)
             if args.command == "inspect":
                 print(json.dumps(client.inspect(), indent=2))
             else:

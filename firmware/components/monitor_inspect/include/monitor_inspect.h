@@ -18,3 +18,9 @@ esp_err_t monitor_inspect_init(void);
  * precede use; calls before successful initialization are ignored.
  */
 void monitor_inspect_publish(const monitor_camera_frame_t *frame);
+
+/** Start HTTPS lifecycle after successful common/USB initialization. Uses saved
+ * pairing/trust and Wi-Fi, without MQTT or a runtime computer helper. No device
+ * provisioning or camera control changes. Errors remain visible over USB.
+ */
+esp_err_t monitor_inspect_network_init(void);

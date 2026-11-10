@@ -185,6 +185,11 @@ int main(int argc, char **argv)
             cJSON_ReplaceItemInObjectCaseSensitive(pair, "access_token", cJSON_CreateString("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"));
             char *encoded = cJSON_PrintUnformatted(pair);
             assert(save(3, 1, encoded));
+            monitor_inspection_access_t access;
+            assert(monitor_settings_get_access(&access) == ESP_OK && access.error == ESP_OK);
+            assert(access.revision == 2 && monitor_settings_access_revision() == 2);
+            assert(strcmp(access.logical_id, ID) == 0);
+            assert(strcmp(access.access_token, "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff") == 0);
             free(encoded); cJSON_Delete(pair);
             check_state("pairing", 2, true); check_state("wifi", 1, true);
             assert(strcmp(fake_settings_stored("monitor_id", "identity"), "v1:" ID) == 0);
