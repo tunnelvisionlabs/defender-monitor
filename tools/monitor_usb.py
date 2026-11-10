@@ -29,6 +29,10 @@ class MalformedFrame(InspectionError):
     pass
 
 
+class PeerMismatch(InspectionError):
+    """A responding monitor contradicts the selected protocol/profile/build."""
+
+
 @dataclass(frozen=True)
 class Packet:
     kind: int
@@ -90,7 +94,7 @@ def decode(wire):
     if zlib.crc32(raw[:-4]) != struct.unpack_from("<I", raw, len(raw) - 4)[0]:
         raise MalformedFrame("CRC mismatch")
     if version != VERSION:
-        raise InspectionError("Unsupported device protocol version: " + str(version))
+        raise PeerMismatch("Unsupported device protocol version: " + str(version))
     return Packet(kind, operation, status, request_id, bytes(raw[14:-4]))
 
 
@@ -130,15 +134,19 @@ class Client:
     partial images never escape capture().
     """
 
-    def __init__(self, serial_port, profile, expected_elf=None, clock=time.monotonic):
+    def __init__(self, serial_port, profile, expected_elf=None, clock=time.monotonic, timeout_s=15):
         if profile != PROFILE:
             raise InspectionError("Unsupported selected hardware profile")
         self.port, self.profile, self.expected_elf, self.clock = serial_port, profile, expected_elf, clock
+        if not 0 < timeout_s <= 15:
+            raise InspectionError("Request timeout must be between zero and 15 seconds")
+        self.timeout_s = timeout_s
         self.reader = FrameReader()
         self.pending = []
         self.request_id = secrets.randbelow(0xFFFFFFFE) + 1
 
     def _start(self, operation):
+        deadline = self.clock() + self.timeout_s
         self.request_id = self.request_id % 0xFFFFFFFF + 1
         self.pending.clear()
         # Leading delimiter also discards an interrupted previous request.
@@ -148,7 +156,7 @@ class Client:
                 raise InspectionError("Incomplete USB request write")
         except OSError as error:
             raise InspectionError("USB request failed; reconnect and retry") from error
-        return self.clock() + 15
+        return deadline
 
     def _next(self, operation, deadline):
         while self.clock() < deadline:
@@ -181,9 +189,9 @@ class Client:
                     info["contract"]["hardware_profile"] != self.profile or
                     info["version"] != info["contract"]["version"] or
                     not re.fullmatch(r"[0-9a-f]{64}", info["elf_sha256"])):
-                raise InspectionError("Device profile, build, or protocol mismatch")
+                raise PeerMismatch("Device profile, build, or protocol mismatch")
             if self.expected_elf is not None and info["elf_sha256"] != self.expected_elf:
-                raise InspectionError("Running build differs from selected bundle")
+                raise PeerMismatch("Running build differs from selected bundle")
             return info
         except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
             raise InspectionError("Malformed device inspection metadata") from error

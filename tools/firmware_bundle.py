@@ -102,7 +102,7 @@ def image_info(path, application=False):
     }
 
 
-def partitions_from_binary(raw, table_offset):
+def partitions_from_binary(raw, table_offset, monitor_layout=True):
     require(0 < len(raw) <= 0x1000 and len(raw) % 32 == 0,
             "Invalid partition-table size")
     partitions = []
@@ -136,6 +136,8 @@ def partitions_from_binary(raw, table_offset):
     ordered = sorted(partitions, key=lambda p: p["offset"])
     require(all(a["offset"] + a["size"] <= b["offset"]
                 for a, b in zip(ordered, ordered[1:])), "Overlapping partitions")
+    if not monitor_layout:
+        return partitions
     by_name = {p["label"]: p for p in partitions}
     require(set(by_name) == set(PERSISTENT) | {"phy_init", "otadata", "ota_0", "ota_1"},
             "Unexpected partition layout")
@@ -294,18 +296,22 @@ def create_bundle(build_directory, output):
         (root / "usb/flash_args").write_text(flash_arguments(manifest), encoding="utf-8")
         shutil.copyfile(__file__, root / "bundle_tool.py")
         shutil.copyfile(Path(__file__).with_name("monitor_usb.py"), root / "monitor_usb.py")
+        shutil.copyfile(Path(__file__).with_name("install_firmware.py"), root / "install_firmware.py")
         (root / "requirements.txt").write_text(
             "esptool==" + ESPTOOL_VERSION + "\npyserial==3.5\n", encoding="utf-8")
         (root / "README.txt").write_text(
-            "INITIAL INSTALLATION ONLY. Select and confirm the actual board and port.\n"
-            "Not a compatible-update installer; boot selection is reset. No full erase is needed.\n"
+            "USB AND OTA FIRMWARE BUNDLE. Confirm the actual board/profile and port.\n"
+            "Raw USB images are for initial installation; the installer also plans compatible updates.\n"
             "Use Python 3.12 in a virtual environment; pip install -r requirements.txt\n"
             "From this directory: python bundle_tool.py verify --bundle .\n"
-            "After verification and explicit target selection, replace PORT below:\n"
-            "python -m esptool --chip esp32s3 --port PORT --before default_reset "
-            "--after hard_reset write_flash '@usb/flash_args'\n"
-            "Flash verification does not establish application startup or complete board identity.\n"
-            "Compare application version/ELF SHA-256 and build_contract with manifest.json.\n"
+            "After confirming the actual board/profile, replace PORT below:\n"
+            "python install_firmware.py --bundle . --port PORT --profile "
+            + build["contract"]["hardware_profile"] + " --mode initial plan\n"
+            "Use the same arguments with install instead of plan to write and confirm startup.\n"
+            "For compatible application-only updates select --mode compatible-update.\n"
+            "Planning probes/restarts the target but does not change flash.\n"
+            "The raw SDK usb/flash_args remains available for advanced service.\n"
+            "Chip detection alone does not prove complete board identity.\n"
             "OTA contains only the application; authenticated delivery/activation is not implemented.\n"
             "Checksums establish integrity, not publisher trust. Use a trusted artifact source.\n",
             encoding="utf-8")

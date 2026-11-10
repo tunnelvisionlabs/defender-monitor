@@ -64,6 +64,11 @@ and the bootloader has rollback support. See
 [firmware bundles](firmware-bundles.md) for packaging, Windows use, and the
 unimplemented update/recovery steps.
 
+Use the [Windows installer](firmware-installation.md) for explicit-target USB
+installation and compatible updates. Routine build/test/package commands do not
+run it. Fresh configurations disable bootloader compile timestamps so known
+bootloader fingerprints remain comparable across application builds.
+
 An existing `firmware/sdkconfig` overrides changed defaults. Refresh an old
 scaffold build using a new ignored configuration/build directory, preserving the
 old generated files:

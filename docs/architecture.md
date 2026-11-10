@@ -85,5 +85,6 @@ retained message proves that the panel is currently readable.
 The [firmware bundle](firmware-bundles.md) establishes the initial OTA-capable
 partition layout, reserved persistent regions, build contract, and generated
 distribution artifacts. Networking, credential/calibration record schemas, OTA
-execution, safe installation, and recovery remain their own implementation
-steps.
+execution, and manual recovery remain their own implementation steps. The
+[USB installer](firmware-installation.md) now consumes the artifact and
+inspection contracts to validate writes and confirm local startup.

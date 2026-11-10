@@ -31,7 +31,9 @@ contract, bring-up targets, and remaining hardware checks.
 
 The build also produces validated [USB/OTA bundles](docs/firmware-bundles.md)
 with an OTA-ready flash layout and exact running-build identity. Wireless
-updates and the safe installation/recovery workflow are not implemented yet.
+updates and manual recovery validation remain planned. A
+[Windows USB installer](docs/firmware-installation.md) validates targets and
+write plans, preserves declared data regions, and confirms local startup.
 
 [USB inspection](docs/usb-inspection.md) exposes exact build/camera/progress
 information and owner-requested private images through a bounded local protocol.

@@ -89,6 +89,33 @@ static void hex_boot(char output[33], const uint8_t boot_id[16])
     output[32] = '\0';
 }
 
+static bool boot_metadata(char digest[65], const esp_partition_t **boot,
+                          const esp_partition_t *running, const char **state)
+{
+    const esp_partition_t *data = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                                          ESP_PARTITION_SUBTYPE_DATA_OTA, NULL);
+    uint8_t before[32], after[32];
+    *state = "unavailable";
+    digest[0] = '\0';
+    if (data == NULL || esp_partition_get_sha256(data, before) != ESP_OK) return false;
+    *boot = esp_ota_get_boot_partition();
+    esp_ota_img_states_t ota_state;
+    if (running != NULL && esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
+        switch (ota_state) {
+        case ESP_OTA_IMG_NEW: *state = "new"; break;
+        case ESP_OTA_IMG_PENDING_VERIFY: *state = "pending_verify"; break;
+        case ESP_OTA_IMG_VALID: *state = "valid"; break;
+        case ESP_OTA_IMG_INVALID: *state = "invalid"; break;
+        case ESP_OTA_IMG_ABORTED: *state = "aborted"; break;
+        case ESP_OTA_IMG_UNDEFINED: *state = "undefined"; break;
+        default: break;
+        }
+    }
+    if (esp_partition_get_sha256(data, after) != ESP_OK || memcmp(before, after, 32) != 0) return false;
+    for (size_t i = 0; i < 32; ++i) snprintf(digest + 2 * i, 3, "%02x", after[i]);
+    return true;
+}
+
 static void inspect_info(uint32_t request_id)
 {
     monitor_camera_status_t capture;
@@ -103,6 +130,10 @@ static void inspect_info(uint32_t request_id)
     monitor_preview_get_status(&preview);
     const esp_app_desc_t *app = esp_app_get_description();
     const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot_partition = NULL;
+    const char *ota_state;
+    char otadata_hash[65];
+    const bool boot_stable = boot_metadata(otadata_hash, &boot_partition, running, &ota_state);
     char elf[65], boot[33];
     monitor_build_elf_sha256(elf);
     hex_boot(boot, capture.boot_id);
@@ -113,6 +144,7 @@ static void inspect_info(uint32_t request_id)
         "\"elf_sha256\":\"%s\",\"contract\":%s,\"boot_id\":\"%s\",\"uptime_us\":%" PRId64 ","
         "\"chip\":{\"model\":%d,\"revision\":%u,\"flash_bytes\":%" PRIu32 ",\"psram_bytes\":%u},"
         "\"running_partition\":{\"label\":\"%s\",\"offset\":%" PRIu32 ",\"size\":%" PRIu32 "},"
+        "\"boot_selection\":{\"stable\":%s,\"offset\":%" PRIu32 ",\"ota_state\":\"%s\",\"otadata_sha256\":\"%s\"},"
         "\"capture\":{\"ready\":%s,\"sensor_pid\":%u,\"frames\":%" PRIu64 ",\"failures\":%" PRIu64 ","
         "\"source_us\":%" PRId64 ",\"source_age_us\":%" PRId64 ",\"error\":%d},"
         "\"camera_settings\":{\"valid\":%s,\"source\":\"driver_control_state\","
@@ -127,6 +159,8 @@ static void inspect_info(uint32_t request_id)
         (int)s_chip.model, (unsigned)s_chip.revision, s_flash_bytes, (unsigned)esp_psram_get_size(),
         running == NULL ? "unknown" : running->label, running == NULL ? 0 : running->address,
         running == NULL ? 0 : running->size,
+        boot_stable ? "true" : "false", boot_partition == NULL ? 0 : boot_partition->address,
+        ota_state, otadata_hash,
         capture.ready ? "true" : "false", capture.sensor_pid, capture.frames_delivered,
         capture.acquisition_failures, capture.last_capture_started_us, age, (int)capture.last_error,
         settings_error == ESP_OK ? "true" : "false", settings.hmirror, settings.vflip,

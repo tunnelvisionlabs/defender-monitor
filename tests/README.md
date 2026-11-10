@@ -68,6 +68,14 @@ suite also runs the production inspection codec's independent wire vectors,
 limits, and corruption cases. Actual USB/task/copy/backpressure behavior needs
 the [physical inspection trials](../docs/usb-inspection.md).
 
+Installer tests run the production orchestrator with real bundles and shared
+flash/serial/clock boundaries. The actual USB client decodes the fictional
+device's replies. Scenarios cover target selection, protected current/prior data
+regions, both running OTA slots, boot-selection changes, incompatible
+formats/bootloaders, interrupted transfer, failed verification, and wrong/frozen
+startup confirmation. No test scans or accesses physical devices. See the
+[installer](../docs/firmware-installation.md) for opt-in hardware validation.
+
 Add tests alongside the first behavior they protect. Use host tests for portable
 interpretation/model logic, external-boundary fakes for hardware and transport,
 and local broker/Home Assistant scenarios for interoperability when needed.

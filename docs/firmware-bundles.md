@@ -60,18 +60,20 @@ For **initial installation only**, after verification and explicit target
 selection, run from the extracted bundle directory:
 
 ```powershell
-.venv/Scripts/python -m esptool --chip esp32s3 --port PORT --before default_reset --after hard_reset write_flash '@usb/flash_args'
+$profile = "xiao-esp32s3-sense-ov3660-round-display"
+.venv/Scripts/python install_firmware.py --bundle . --port PORT --profile $profile --mode initial plan
+.venv/Scripts/python install_firmware.py --bundle . --port PORT --profile $profile --mode initial install
 ```
 
-The generated argument file supplies the actual build's addresses. It writes
-separate images without a full-chip erase or a merged image spanning saved-data
-regions. It resets OTA boot selection and is **not a compatible-update
-installer**. Safe target inspection, update planning, and startup confirmation
-are the next installer step. Verification of transferred flash contents is
-distinct from a running application: compare startup version, ELF SHA-256, and
-build contract with `manifest.json`. The reusable
-[USB inspection command](usb-inspection.md) can compare the selected bundle with
-the running application. Manual BOOT/RESET recovery is not yet validated.
+The [Windows installer](firmware-installation.md) validates the target and
+SDK-derived image addresses, creates separate initial/compatible-update plans,
+and verifies the intended running build after writing. Initial installation
+resets OTA selection; compatible updates preserve it and write only the running
+application slot. Both protect saved-data regions and avoid a full-chip erase.
+The raw `usb/flash_args` remains available for advanced service; it does not
+provide the installer's target, plan, or startup checks. The reusable
+[USB inspection command](usb-inspection.md) can also compare a selected bundle
+with the running application. Manual BOOT/RESET recovery is not yet validated.
 
 ## Storage and compatibility
 

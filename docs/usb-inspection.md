@@ -66,6 +66,11 @@ may precede or interrupt protocol output; bounded framing/CRC checks reject it.
 A text-only terminal no longer provides normal application diagnostics; use
 `inspect` instead.
 
+Inspection also reports the SDK-selected boot offset, running OTA image state,
+and a stable OTA-data digest. The installer checks these against ROM reads to
+avoid overwriting an unconfirmed image or a changed boot selection. These are
+boot metadata observations, not an implemented OTA activation/health workflow.
+
 Each packet is COBS-encoded and terminated by zero. Decoded fields are:
 
 | Bytes     | Meaning                                         |
