@@ -2,9 +2,10 @@
 
 The build produces a portable initial-install USB bundle and an application-only
 OTA payload. Packaging and verification never access hardware or publish a
-release. OTA transfer, activation, startup confirmation, and rollback handling
-are not implemented yet. A rollback-capable bootloader is included now because
-an application-only update cannot add that capability later.
+release. [Authenticated OTA staging](ota-staging.md) transfers and verifies the
+application; activation, startup confirmation, and rollback handling are not
+implemented. A rollback-capable bootloader is included because an
+application-only update cannot add that capability later.
 
 ## Build and package
 
@@ -111,10 +112,9 @@ application bytes may occupy the newly reserved regions; raw installation does
 not initialize them. See the installer and recovery guides for supported write
 plans and the limits of compatibility checks without a responding application.
 
-The build enables SDK application rollback support, but OTA staging, activation,
-and health confirmation are not implemented. A signed image/Secure Boot trust
-chain is not configured; checksums alone authenticate neither firmware nor its
-publisher.
+The build enables SDK application rollback support, but activation and health
+confirmation are not implemented. A signed image/Secure Boot trust chain is not
+configured; checksums alone authenticate neither firmware nor its publisher.
 
 ## Initial validation
 

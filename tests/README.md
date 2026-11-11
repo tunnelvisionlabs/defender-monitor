@@ -60,6 +60,17 @@ absolute path when testing a build outside `firmware/build`. These tests never
 open a serial port or contact a device. See
 [bundle use](../docs/firmware-bundles.md).
 
+OTA host tests also consume that real SDK build, derive fictional owner
+metadata, and generate a checksum-valid incompatible-contract image using pinned
+esptool. When using an alternate build, configure the host suite with
+`-DMONITOR_TEST_BUILD=ABSOLUTE_BUILD_DIRECTORY`; it initially defaults from the
+environment variable and is retained in the CMake cache. The production OTA
+controller runs with real SDK JSON/SHA libraries and external flash/network
+boundaries. Python staging tests share the existing real TLS peer and exercise
+the actual ephemeral image server, bundle validation, lost replies, and trust
+failures. See [OTA staging](../docs/ota-staging.md) for the implemented workflow
+and the separate physical acceptance limits.
+
 The same Python command runs USB client boundary tests with fictional peers:
 fragmentation, diagnostic separation, build/profile mismatch, malformed or
 oversized metadata, stale/replayed sources, disconnects, finite deadlines,

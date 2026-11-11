@@ -1,6 +1,7 @@
 #include "fake_inspection.h"
 #include "inspect_service.h"
 #include "monitor_calibration.h"
+#include "monitor_ota.h"
 #include "freertos/FreeRTOS.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@ int64_t fake_inspection_now, fake_inspection_age;
 bool fake_inspection_publish, fake_inspection_malformed;
 uint32_t fake_inspection_revision;
 unsigned fake_inspection_calibration_calls;
+unsigned fake_inspection_ota_calls;
 size_t fake_inspection_calibration_length;
 uint8_t fake_inspection_calibration_input[3072];
 void (*fake_inspection_wait_hook)(void);
@@ -32,6 +34,17 @@ void fake_exit_critical(portMUX_TYPE *lock) { (void)lock; }
 esp_err_t monitor_camera_get_status(monitor_camera_status_t *output) { *output = capture; return ESP_OK; }
 esp_err_t monitor_camera_get_settings(monitor_camera_settings_t *output) { memset(output, 0, sizeof(*output)); return ESP_OK; }
 uint32_t monitor_settings_access_revision(void) { return fake_inspection_revision; }
+size_t monitor_ota_request(unsigned command, const char *input, size_t length,
+                           char *output, size_t capacity, uint32_t access_revision)
+{
+    assert(command <= MONITOR_OTA_CANCEL && access_revision == fake_inspection_revision);
+    ++fake_inspection_ota_calls;
+    assert(length <= sizeof(fake_inspection_calibration_input));
+    if (length) memcpy(fake_inspection_calibration_input, input, length);
+    static const char reply[] = "{\"accepted\":true,\"state\":\"queued\"}";
+    assert(capacity >= sizeof(reply)); memcpy(output, reply, sizeof(reply));
+    return sizeof(reply) - 1;
+}
 size_t inspect_device_info(char *output, size_t capacity)
 {
     static const char facts[] = "{\"fictional_sdk_facts\":true}";

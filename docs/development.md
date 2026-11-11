@@ -61,9 +61,10 @@ camera and preview manifests pin their drivers exactly, and
 Keep the lockfile tracked; `managed_components/` is generated. The custom
 partition table reserves two OTA slots and independent persistent-data regions,
 and the bootloader has rollback support. See
-[firmware bundles](firmware-bundles.md) for packaging and Windows use. OTA
-remains unimplemented; the [USB recovery procedure](firmware-recovery.md) and
-isolated fault artifacts are prepared for separate physical acceptance.
+[firmware bundles](firmware-bundles.md) for packaging and Windows use.
+[OTA staging](ota-staging.md) is implemented; activation is not. The
+[USB recovery procedure](firmware-recovery.md) and isolated fault artifacts are
+prepared for separate physical acceptance.
 
 Use the [Windows installer](firmware-installation.md) for explicit-target USB
 installation and compatible updates. Routine build/test/package commands do not

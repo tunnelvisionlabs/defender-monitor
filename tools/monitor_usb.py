@@ -18,6 +18,7 @@ PROFILE = "xiao-esp32s3-sense-ov3660-round-display"
 REQUEST, RESPONSE, DATA, END, LOG = range(1, 6)
 INFO, IMAGE = 1, 2
 CAL_STATUS, CAL_CAMERA, CAL_APPLY, CAL_ALIGN, CAL_SAVE, CAL_SAVED = range(9, 15)
+OTA_STATUS, OTA_STAGE, OTA_CANCEL = range(15, 18)
 CAL_JSON_MAX = 2048
 HEADER = struct.Struct("<4sBBBBIH")
 IMAGE_BYTES = 320 * 240 * 2
@@ -246,6 +247,38 @@ class Client:
             return result
         except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
             raise InspectionError("Malformed calibration result; read back actual state") from error
+
+    def ota(self, operation, value=None):
+        """Authenticated staging/status; never repeat a mutation after a lost reply."""
+        info = self.inspect()
+        capabilities = info.get("ota")
+        if operation not in (OTA_STATUS, OTA_STAGE, OTA_CANCEL) or not isinstance(capabilities, dict) or capabilities.get("protocol") != 1:
+            raise InspectionError("Selected firmware does not support OTA staging")
+        if value is not None and (value.get("boot_id") != info["boot_id"] or
+                                  value.get("logical_id") != info.get("logical_id")):
+            raise PeerMismatch("OTA target or boot changed; read current status before another change")
+        payload = b"" if value is None else json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
+        if len(payload) > MAX_PAYLOAD:
+            raise InspectionError("OTA request exceeds its bound")
+        try:
+            data = self.request(operation, payload)
+            self._finish()
+            result = json.loads(data)
+            states = ("unavailable", "idle", "queued", "connecting", "downloading", "verifying",
+                      "staged", "cancelling", "cancelled", "failed")
+            if (not isinstance(result, dict) or result["protocol"] != 1 or
+                    type(result["accepted"]) is not bool or type(result["activation_supported"]) is not bool or
+                    result["logical_id"] != info.get("logical_id") or result["boot_id"] != info["boot_id"] or
+                    result["current_elf_sha256"] != info["elf_sha256"] or result["state"] not in states or
+                    type(result["generation"]) is not int or not 0 <= result["generation"] <= 0xFFFFFFFF or
+                    type(result["size"]) is not int or not 0 <= result["size"] <= 3 * 1024 * 1024 or
+                    type(result["received"]) is not int or not 0 <= result["received"] <= result["size"] or
+                    not re.fullmatch(r"(?:[0-9a-f]{32})?", result["request_id"]) or
+                    not re.fullmatch(r"(?:[0-9a-f]{64})?", result["candidate_elf_sha256"])):
+                raise InspectionError("Malformed or changed OTA state; no update outcome confirmed")
+            return result
+        except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
+            raise InspectionError("Malformed OTA result; read back state before another change") from error
 
     def settings(self, bootstrap=False):
         return json.loads(self.request(4 if bootstrap else 3))

@@ -1,6 +1,7 @@
 #include "inspect_http.h"
 #include <string.h>
 #include "esp_timer.h"
+#include "monitor_ota.h"
 
 static bool authorized(const char *header, const char *token)
 {
@@ -62,12 +63,22 @@ bool inspect_http_handle(const inspect_http_request_t *request,
     if (used <= start || body[used - 1] != 0 || !inspect_decode(body + start, used - start - 1, packet) ||
         packet->type != INSPECT_REQUEST || packet->status != 0 || packet->request_id == 0 ||
         !(((packet->operation == INSPECT_INFO || packet->operation == INSPECT_IMAGE) && packet->length == 0) ||
-          (packet->operation >= INSPECT_CAL_STATUS && packet->operation <= INSPECT_CAL_SAVED)))
+          (packet->operation >= INSPECT_CAL_STATUS && packet->operation <= INSPECT_OTA_CANCEL)))
         return error_response(request, 400);
     const uint8_t operation = packet->operation;
     const uint32_t id = packet->request_id;
     if (!request->alive(request->context) || !request->start(request->context, 200, "application/octet-stream")) return false;
     sink_context_t sink = {request, workspace};
+    if (operation >= INSPECT_OTA_STATUS && operation <= INSPECT_OTA_CANCEL) {
+        const size_t length = monitor_ota_request(operation - INSPECT_OTA_STATUS,
+            (const char *)packet->payload, packet->length, (char *)packet->payload,
+            INSPECT_PAYLOAD_MAX, access->revision);
+        const bool complete = http_sink(&sink, INSPECT_RESPONSE, operation, length ? INSPECT_OK : INSPECT_NOT_READY,
+                                         id, packet->payload, length);
+        /* The ephemeral source bearer must not remain in an idle HTTP workspace. */
+        memset(workspace, 0, sizeof(*workspace));
+        return complete && request->alive(request->context);
+    }
     if (!inspect_service_calibration(operation, id, packet->payload, packet->length,
                                       http_sink, &sink, packet->payload, access->revision))
         inspect_service_respond(operation, id, http_sink, &sink, packet->payload);

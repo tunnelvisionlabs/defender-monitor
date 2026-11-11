@@ -28,7 +28,7 @@ static bool collect(void *context, uint8_t type, uint8_t operation, uint8_t stat
     (void)id;
     peer_t *p = context;
     assert(operation == INSPECT_IMAGE || operation == INSPECT_INFO ||
-           (operation >= INSPECT_CAL_STATUS && operation <= INSPECT_CAL_SAVED));
+           (operation >= INSPECT_CAL_STATUS && operation <= INSPECT_OTA_CANCEL));
     ++p->packets; fake_inspection_now += p->send_delay;
     if (type == INSPECT_RESPONSE) {
         p->response_status = status;
@@ -104,8 +104,13 @@ int main(int argc, char **argv)
         char authorization[74] = "Bearer "; memset(authorization + 7, 'a', 64); authorization[71] = 0;
         inspect_packet_t packet = {.type = INSPECT_REQUEST, .operation = INSPECT_IMAGE, .request_id = 42};
         const bool calibration = strstr(scenario, "calibration_payload") != NULL;
+        const bool ota = strstr(scenario, "ota_payload") != NULL;
         if (calibration) {
             packet.operation = INSPECT_CAL_APPLY; packet.length = 100;
+            memset(packet.payload, 'x', packet.length);
+        }
+        if (ota) {
+            packet.operation = INSPECT_OTA_STAGE; packet.length = 100;
             memset(packet.payload, 'x', packet.length);
         }
         peer.body[0] = 0;
@@ -117,6 +122,14 @@ int main(int argc, char **argv)
         unsigned expected = 200;
         if (strcmp(scenario, "authorized_http_snapshot_uses_shared_response_contract") == 0) {}
         else if (strcmp(scenario, "authorized_calibration_payload_reaches_shared_owner_path") == 0) {}
+        else if (strcmp(scenario, "authorized_ota_payload_reaches_staging_owner") == 0) {}
+        else if (strcmp(scenario, "unauthorized_ota_payload_is_not_read_or_queued") == 0) { authorization[12] = 'b'; expected = 401; }
+        else if (strcmp(scenario, "truncated_ota_payload_cannot_reach_owner") == 0) {
+            --peer.body_length;
+            assert(!inspect_http_handle(&request, &access, workspace));
+            assert(fake_inspection_ota_calls == 0 && peer.packets == 0);
+            free(workspace); return 0;
+        }
         else if (strcmp(scenario, "unauthorized_calibration_payload_is_not_read_or_applied") == 0) { authorization[12] = 'b'; expected = 401; }
         else if (strcmp(scenario, "truncated_calibration_payload_cannot_reach_owner") == 0) {
             --peer.body_length;
@@ -142,9 +155,13 @@ int main(int argc, char **argv)
             assert(fake_inspection_calibration_calls == 1 && fake_inspection_calibration_length == 100);
             for (size_t i = 0; i < 100; ++i) assert(fake_inspection_calibration_input[i] == 'x');
             assert(peer.packets == 1 && peer.ends == 0 && peer.response_status == INSPECT_OK);
+        } else if (expected == 200 && ota) {
+            assert(fake_inspection_ota_calls == 1 && peer.packets == 1 && peer.response_status == INSPECT_OK);
+            for (size_t i = 0; i < 100; ++i) assert(fake_inspection_calibration_input[i] == 'x');
         } else if (expected == 200) verify_image();
         else { assert(peer.packets == 0); if (expected != 400) assert(peer.reads == 0); }
         if (expected != 200) assert(fake_inspection_calibration_calls == 0);
+        if (expected != 200) assert(fake_inspection_ota_calls == 0);
         free(workspace);
     }
     puts("passed"); return 0;

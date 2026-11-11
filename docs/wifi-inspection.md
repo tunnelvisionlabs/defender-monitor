@@ -72,9 +72,10 @@ HTTPS exposes only `POST /api/v1/inspect` with an exact `Authorization: Bearer`
 token and `Content-Type: application/octet-stream`. The body is one version-1
 COBS/CRC request from the [shared USB protocol](usb-inspection.md), optionally
 preceded by a zero delimiter. INFO (1) and IMAGE (2) have empty payloads;
-calibration operations 9–14 accept complete bounded requests. Remote network
-setup/pairing/reconnect mutations are rejected. HTTP errors use 400/401/413/503;
-an unpaired device does not start a listener.
+calibration operations 9–14 accept complete bounded requests.
+[OTA staging/status/cancel](ota-staging.md) uses operations 15–17 with the same
+paired access. Remote network setup/pairing/reconnect mutations are rejected.
+HTTP errors use 400/401/413/503; an unpaired device does not start a listener.
 
 A successful response is a chunked HTTP body containing the same response,
 ordered image-data, and final CRC frames as USB. The client checks HTTP framing

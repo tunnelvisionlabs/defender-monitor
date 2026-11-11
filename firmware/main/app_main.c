@@ -19,6 +19,7 @@
 #include "monitor_preview.h"
 #include "monitor_settings.h"
 #include "monitor_wifi.h"
+#include "monitor_ota.h"
 
 #if !CONFIG_SPIRAM || !CONFIG_SPIRAM_MODE_OCT || !CONFIG_ESPTOOLPY_FLASHSIZE_8MB || \
     !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -50,7 +51,9 @@ static void wifi_task(void *argument)
             if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
             else if (*p == '_') *p = ' ';
         }
-        monitor_preview_set_network(title, detail);
+        char update_title[25], update_detail[25];
+        if (monitor_ota_display(update_title, update_detail)) monitor_preview_set_network(update_title, update_detail);
+        else monitor_preview_set_network(title, detail);
         vTaskDelay(pdMS_TO_TICKS(200));
     }
 }
@@ -121,6 +124,7 @@ void app_main(void)
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
     monitor_settings_init();
     monitor_calibration_init();
+    if (monitor_ota_init() != ESP_OK) ESP_LOGE(TAG, "OTA staging unavailable; local monitoring continues");
     monitor_preview_set_network("WIFI FAILED", "NOT STARTED");
     if (xTaskCreate(wifi_task, "network", 6144, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Wi-Fi task allocation failed; local monitoring and USB remain available");

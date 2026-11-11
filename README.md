@@ -31,6 +31,10 @@ write plans, preserves declared data regions, and confirms local startup.
 [USB recovery procedures and test artifacts](docs/firmware-recovery.md) are
 prepared; physical recovery acceptance is not complete.
 
+[Authenticated OTA staging](docs/ota-staging.md) transfers and verifies an
+application in the inactive slot using a temporary Windows HTTPS source.
+Activation is not implemented, and physical staging acceptance is pending.
+
 [USB inspection](docs/usb-inspection.md) exposes exact build/camera/progress
 information and owner-requested private images through a bounded local protocol.
 It requires an explicitly selected port and hardware profile.
@@ -41,7 +45,7 @@ connects independently with offline correction and local/USB status.
 [Authenticated Wi-Fi inspection](docs/wifi-inspection.md) shares the same image
 and device contracts, using saved owner trust without MQTT or Home Assistant.
 
-Recognition, MQTT publishing, OTA execution, touch behavior, the visual
+Recognition, MQTT publishing, OTA activation, touch behavior, the visual
 calibration editor, and the complete light shroud are not implemented. There is
 no installable Home Assistant integration. Requirements and implementation order
 are tracked in the

@@ -118,6 +118,7 @@ set(preview_scenarios
     maximum_source_age_is_inclusive
     status_reads_and_ticks_do_not_renew_source
     network_feedback_keeps_complete_image_and_source_freshness
+    ota_progress_symbols_render_without_cropping_image
     invalid_api_calls_preserve_initialized_preview
 )
 foreach(scenario IN LISTS preview_scenarios)
@@ -225,7 +226,8 @@ add_executable(inspection_service_tests "${inspect_component}/inspect_service.c"
     inspection_service_tests.c fakes/fake_inspection.c)
 target_include_directories(inspection_service_tests PRIVATE "${inspect_component}"
     "${camera_component}/include" "${settings_component}/include"
-    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_calibration/include" fakes)
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_calibration/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_ota/include" fakes)
 set_target_properties(inspection_service_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 if(MSVC)
     target_compile_options(inspection_service_tests PRIVATE /W4 /WX)
@@ -233,6 +235,9 @@ else()
     target_compile_options(inspection_service_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(inspection_scenarios
+    authorized_ota_payload_reaches_staging_owner
+    unauthorized_ota_payload_is_not_read_or_queued
+    truncated_ota_payload_cannot_reach_owner
     authorized_calibration_payload_reaches_shared_owner_path
     unauthorized_calibration_payload_is_not_read_or_applied
     truncated_calibration_payload_cannot_reach_owner
@@ -299,4 +304,57 @@ set(calibration_scenarios
     invalid_json_shapes_and_regions_preserve_output)
 foreach(scenario IN LISTS calibration_scenarios)
     add_test(NAME "calibration.${scenario}" COMMAND calibration_tests "${scenario}")
+endforeach()
+
+set(ota_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_ota")
+set(MONITOR_TEST_BUILD "$ENV{MONITOR_TEST_BUILD}" CACHE PATH "SDK application build used by OTA tests")
+if(NOT MONITOR_TEST_BUILD)
+    set(MONITOR_TEST_BUILD "${CMAKE_CURRENT_LIST_DIR}/../../firmware/build" CACHE PATH
+        "SDK application build used by OTA tests" FORCE)
+endif()
+get_filename_component(ota_test_build "${MONITOR_TEST_BUILD}" ABSOLUTE)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/make_ota_fixture.py"
+            "${ota_test_build}" "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h"
+    DEPENDS make_ota_fixture.py "${ota_test_build}/defender_monitor.bin"
+            "${ota_test_build}/bootloader/bootloader.bin" "${ota_test_build}/partition_table/partition-table.bin"
+            "${CMAKE_CURRENT_LIST_DIR}/../../tools/firmware_bundle.py")
+add_executable(ota_tests "${ota_component}/monitor_ota.c" ota_tests.c
+    "${MONITOR_IDF_PATH}/components/json/cJSON/cJSON.c" "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h")
+target_include_directories(ota_tests PRIVATE "${ota_component}/include" "${ota_component}"
+    "${settings_component}/include" "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_build/include"
+    "${MONITOR_IDF_PATH}/components/json/cJSON" "${CMAKE_CURRENT_BINARY_DIR}" fakes)
+target_link_libraries(ota_tests PRIVATE mbedcrypto)
+set_target_properties(ota_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(ota_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(ota_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+set(ota_scenarios
+    malformed_json_or_source_cannot_queue_work
+    wrong_image_identity_never_erases
+    new_pairing_invalidates_completed_stage
+    cancelling_completed_stage_removes_readiness
+    valid_image_stages_only_inactive_slot
+    alternate_running_slot_preserves_confirmed_image
+    unconfirmed_running_image_cannot_overwrite_fallback
+    wrong_target_boot_or_generation_cannot_start_transfer
+    incompatible_contract_table_or_bootloader_never_erases
+    small_reply_and_unauthorized_owner_cannot_queue
+    duplicate_and_overlapping_requests_do_not_restart_transfer
+    tls_or_source_rejection_never_erases
+    truncated_transfer_aborts_without_readiness
+    bad_digest_aborts_without_native_finish
+    native_validation_failure_is_not_staged
+    corrupt_flash_readback_is_not_staged
+    embedded_contract_must_match_authorized_metadata
+    queued_target_change_prevents_flash_write
+    queued_pairing_change_prevents_transfer
+    queued_cancellation_never_connects
+    pairing_revocation_aborts_transfer
+    cancellation_aborts_transfer
+    total_deadline_does_not_stage_partial_image)
+foreach(scenario IN LISTS ota_scenarios)
+    add_test(NAME "ota.${scenario}" COMMAND ota_tests "${scenario}")
 endforeach()

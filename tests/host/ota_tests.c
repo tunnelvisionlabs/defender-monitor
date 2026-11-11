@@ -1,0 +1,248 @@
+#include "monitor_ota.h"
+#include "ota_port.h"
+#include "monitor_settings.h"
+#include "cJSON.h"
+#include "ota_fixture.h"
+#include "freertos/FreeRTOS.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t flash[8U * 1024U * 1024U], original[sizeof(flash)];
+static uint8_t *image;
+static size_t image_size, read_offset, written;
+static uint32_t running = 0x30000, target = 0x330000, access_revision = 1;
+static unsigned opens, begins, writes, finishes, aborts, locks;
+static int64_t now = 10000000, delay = 1000;
+static bool safe = true, connected = true, source_failure, short_source, digest_failure;
+static bool finish_failure, readback_failure, changed_selection, change_after_queue;
+static void (*yield_hook)(void);
+static char response[3072];
+static cJSON *request;
+
+void *heap_caps_calloc(size_t count, size_t size, unsigned caps) { (void)caps; return calloc(count, size); }
+void heap_caps_free(void *memory) { free(memory); }
+void fake_enter_critical(portMUX_TYPE *lock) { (void)lock; assert(locks++ == 0); }
+void fake_exit_critical(portMUX_TYPE *lock) { (void)lock; assert(locks-- == 1); }
+int64_t esp_timer_get_time(void) { return now; }
+uint32_t monitor_settings_access_revision(void) { return access_revision; }
+const char *monitor_build_contract(void) { return OTA_TEST_CONTRACT; }
+void ota_port_identity(char logical[33], char boot[33], char elf[65])
+{
+    memset(logical, '1', 32); logical[32] = 0;
+    memset(boot, '2', 32); boot[32] = 0;
+    memset(elf, 'a', 64); elf[64] = 0;
+}
+esp_err_t ota_port_facts(uint32_t bootloader_size, ota_facts_t *facts)
+{
+    assert(bootloader_size >= 24 && bootloader_size <= 0x8000);
+    memset(facts, 0, sizeof(*facts));
+    facts->safe = safe; facts->running = running; facts->target = target; facts->target_size = OTA_MAX_IMAGE;
+    strcpy(facts->table_sha256, OTA_TEST_TABLE_SHA); strcpy(facts->bootloader_sha256, OTA_TEST_BOOTLOADER_SHA);
+    memset(facts->selection_sha256, changed_selection ? 'b' : 'a', 64);
+    if (change_after_queue) changed_selection = true;
+    return ESP_OK;
+}
+esp_err_t ota_port_start(void) { return ESP_OK; }
+void ota_port_wake(void) {}
+bool ota_port_online(void) { return connected; }
+unsigned ota_port_stack_free(void) { return 4096; }
+esp_err_t ota_port_open(const char *url, const char *cert, const char *name, const char *token, int64_t utc, size_t size)
+{
+    ++opens;
+    assert(strcmp(url, "https://127.0.0.1:8443/application.bin") == 0);
+    assert(strcmp(cert, "fictional CA boundary") == 0);
+    assert(strncmp(name, "update-", 7) == 0 && strstr(name, ".local"));
+    assert(strlen(token) == 64 && utc > 1577836800 && size == image_size);
+    return source_failure ? ESP_FAIL : ESP_OK;
+}
+int ota_port_read(uint8_t *bytes, size_t capacity, unsigned timeout_ms)
+{
+    assert(timeout_ms > 0 && timeout_ms <= 4000 && capacity <= OTA_CHUNK);
+    size_t end = short_source ? image_size / 2 : image_size;
+    size_t count = end - read_offset;
+    if (count > capacity) count = capacity;
+    /* Split the app descriptor and later body at a real transport boundary. */
+    if (count > 997) count = 997;
+    if (read_offset == 0 && count > 17) count = 17;
+    memcpy(bytes, image + read_offset, count);
+    if (digest_failure && read_offset > 4096 && count) bytes[0] ^= 1;
+    read_offset += count; return (int)count;
+}
+void ota_port_close(void) {}
+esp_err_t ota_port_begin(uint32_t address)
+{
+    assert(address == target && address != running); ++begins; written = 0; return ESP_OK;
+}
+esp_err_t ota_port_write(const uint8_t *bytes, size_t length)
+{
+    assert(written + length <= OTA_MAX_IMAGE); ++writes;
+    size_t first = written ? ((written + 4095) / 4096) * 4096 : 0;
+    size_t end = ((written + length + 4095) / 4096) * 4096;
+    if (end > first) memset(flash + target + first, 0xff, end - first);
+    memcpy(flash + target + written, bytes, length); written += length; return ESP_OK;
+}
+esp_err_t ota_port_finish(void) { ++finishes; return finish_failure ? ESP_FAIL : ESP_OK; }
+void ota_port_abort(void) { ++aborts; }
+esp_err_t ota_port_readback(uint32_t address, size_t offset, uint8_t *bytes, size_t length)
+{
+    assert(address == target && offset + length <= written);
+    memcpy(bytes, flash + address + offset, length);
+    if (readback_failure && length) bytes[0] ^= 1;
+    return ESP_OK;
+}
+void ota_port_yield(void)
+{
+    now += delay;
+    if (yield_hook) { void (*hook)(void) = yield_hook; yield_hook = NULL; hook(); }
+}
+static cJSON *command(unsigned operation, const cJSON *value)
+{
+    char *json = value ? cJSON_PrintUnformatted(value) : NULL;
+    assert(monitor_ota_request(operation, json, json ? strlen(json) : 0, response, sizeof(response), access_revision));
+    cJSON_free(json);
+    assert(strstr(response, "fictional CA") == NULL && strstr(response, "https://") == NULL);
+    cJSON *result = cJSON_Parse(response); assert(result); return result;
+}
+static bool accepted(const cJSON *value) { return cJSON_IsTrue(cJSON_GetObjectItem(value, "accepted")); }
+static void expect_state(const char *state)
+{
+    cJSON *result = command(MONITOR_OTA_STATUS, NULL);
+    assert(strcmp(cJSON_GetObjectItem(result, "state")->valuestring, state) == 0); cJSON_Delete(result);
+}
+static void enqueue(void)
+{
+    cJSON *result = command(MONITOR_OTA_STAGE, request); assert(accepted(result)); cJSON_Delete(result);
+}
+static void cancel(void)
+{
+    cJSON *status = command(MONITOR_OTA_STATUS, NULL), *value = cJSON_CreateObject();
+    const char *names[] = {"logical_id", "boot_id", "request_id"};
+    for (unsigned i = 0; i < 3; ++i) cJSON_AddStringToObject(value, names[i], cJSON_GetObjectItem(status, names[i])->valuestring);
+    cJSON_AddNumberToObject(value, "expected_generation", cJSON_GetObjectItem(status, "generation")->valuedouble);
+    cJSON *result = command(MONITOR_OTA_CANCEL, value); assert(accepted(result));
+    cJSON_Delete(result); cJSON_Delete(status); cJSON_Delete(value);
+}
+static void revoke(void) { ++access_revision; }
+static void load(const char *path)
+{
+    FILE *file = fopen(path, "rb"); assert(file);
+    assert(fseek(file, 0, SEEK_END) == 0); long size = ftell(file); assert(size > 288 && (unsigned long)size <= OTA_MAX_IMAGE);
+    rewind(file); free(image); image_size = (size_t)size; image = malloc(image_size); assert(image);
+    assert(fread(image, 1, image_size, file) == image_size); fclose(file);
+}
+static void protected_unchanged(void)
+{
+    assert(memcmp(flash, original, target) == 0);
+    assert(memcmp(flash + target + OTA_MAX_IMAGE, original + target + OTA_MAX_IMAGE,
+                  sizeof(flash) - target - OTA_MAX_IMAGE) == 0);
+}
+int main(int argc, char **argv)
+{
+    assert(argc == 2); const char *scenario = argv[1];
+    load(OTA_TEST_IMAGE);
+    memset(flash, 0xa5, sizeof(flash)); memcpy(original, flash, sizeof(flash));
+    request = cJSON_Parse(OTA_TEST_REQUEST); assert(request); assert(monitor_ota_init() == ESP_OK);
+    if (strcmp(scenario, "unconfirmed_running_image_cannot_overwrite_fallback") == 0) {
+        safe = false; cJSON *result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
+        assert(opens == 0 && begins == 0); expect_state("idle");
+    } else if (strcmp(scenario, "wrong_target_boot_or_generation_cannot_start_transfer") == 0) {
+        const char *fields[] = {"logical_id", "boot_id", "expected_generation"};
+        for (unsigned i = 0; i < 3; ++i) {
+            cJSON *bad = cJSON_Duplicate(request, true);
+            if (i == 2) cJSON_SetNumberValue(cJSON_GetObjectItem(bad, fields[i]), 1);
+            else cJSON_SetValuestring(cJSON_GetObjectItem(bad, fields[i]), "ffffffffffffffffffffffffffffffff");
+            cJSON *result = command(MONITOR_OTA_STAGE, bad); assert(!accepted(result)); cJSON_Delete(result); cJSON_Delete(bad);
+        }
+        assert(opens == 0 && begins == 0);
+    } else if (strcmp(scenario, "incompatible_contract_table_or_bootloader_never_erases") == 0) {
+        const char *fields[] = {"partition_table_sha256", "bootloader_sha256"};
+        for (unsigned i = 0; i < 2; ++i) {
+            cJSON *bad = cJSON_Duplicate(request, true);
+            cJSON_SetValuestring(cJSON_GetObjectItem(cJSON_GetObjectItem(bad, "candidate"), fields[i]),
+                                 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+            cJSON *result = command(MONITOR_OTA_STAGE, bad); assert(!accepted(result)); cJSON_Delete(result); cJSON_Delete(bad);
+        }
+        cJSON_SetNumberValue(cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetObjectItem(request, "candidate"), "contract"), "storage_abi"), 2);
+        cJSON *result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
+        assert(opens == 0 && begins == 0);
+    } else if (strcmp(scenario, "small_reply_and_unauthorized_owner_cannot_queue") == 0) {
+        assert(monitor_ota_request(MONITOR_OTA_STAGE, OTA_TEST_REQUEST, strlen(OTA_TEST_REQUEST), response, 16, 1) == 0);
+        assert(monitor_ota_request(MONITOR_OTA_STAGE, OTA_TEST_REQUEST, strlen(OTA_TEST_REQUEST), response, sizeof(response), 2));
+        assert(strstr(response, "\"accepted\":false")); expect_state("idle"); assert(opens == 0);
+    } else if (strcmp(scenario, "malformed_json_or_source_cannot_queue_work") == 0) {
+        const char *bad[] = {"{} trailing", "{\"logical_id\":\"\\u0000\"}", "[[[[[[[]]]]]]]"};
+        for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+            assert(monitor_ota_request(MONITOR_OTA_STAGE, bad[i], strlen(bad[i]), response, sizeof(response), 1));
+            assert(strstr(response, "\"accepted\":false"));
+        }
+        const char *urls[] = {"http://127.0.0.1:8443/application.bin", "https://127.0.0.1:8443/private", "https://user:secret@127.0.0.1:8443/application.bin"};
+        for (unsigned i = 0; i < sizeof(urls) / sizeof(urls[0]); ++i) {
+            cJSON *bad_request = cJSON_Duplicate(request, true);
+            cJSON_SetValuestring(cJSON_GetObjectItem(bad_request, "url"), urls[i]);
+            cJSON *result = command(MONITOR_OTA_STAGE, bad_request); assert(!accepted(result));
+            cJSON_Delete(result); cJSON_Delete(bad_request);
+        }
+        cJSON_AddNumberToObject(request, "expected_generation", 0);
+        cJSON *result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
+        assert(begins == 0 && opens == 0); expect_state("idle");
+    } else {
+        if (strcmp(scenario, "alternate_running_slot_preserves_confirmed_image") == 0) { running = 0x330000; target = 0x30000; }
+        if (strcmp(scenario, "tls_or_source_rejection_never_erases") == 0) source_failure = true;
+        if (strcmp(scenario, "wrong_image_identity_never_erases") == 0)
+            cJSON_SetValuestring(cJSON_GetObjectItem(cJSON_GetObjectItem(request, "candidate"), "elf_sha256"),
+                                 "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        if (strcmp(scenario, "truncated_transfer_aborts_without_readiness") == 0) short_source = true;
+        if (strcmp(scenario, "bad_digest_aborts_without_native_finish") == 0) digest_failure = true;
+        if (strcmp(scenario, "native_validation_failure_is_not_staged") == 0) finish_failure = true;
+        if (strcmp(scenario, "corrupt_flash_readback_is_not_staged") == 0) readback_failure = true;
+        if (strcmp(scenario, "pairing_revocation_aborts_transfer") == 0) yield_hook = revoke;
+        if (strcmp(scenario, "cancellation_aborts_transfer") == 0) yield_hook = cancel;
+        if (strcmp(scenario, "total_deadline_does_not_stage_partial_image") == 0) delay = 2000000;
+        if (strcmp(scenario, "embedded_contract_must_match_authorized_metadata") == 0) {
+            load(OTA_TEST_BAD_CONTRACT);
+            cJSON *candidate = cJSON_GetObjectItem(request, "candidate");
+            cJSON_SetValuestring(cJSON_GetObjectItem(candidate, "sha256"), OTA_TEST_BAD_SHA);
+            cJSON_SetNumberValue(cJSON_GetObjectItem(candidate, "size"), (double)image_size);
+        }
+        enqueue();
+        if (strcmp(scenario, "duplicate_and_overlapping_requests_do_not_restart_transfer") == 0) {
+            enqueue();
+            cJSON *overlap = cJSON_Duplicate(request, true);
+            cJSON_SetValuestring(cJSON_GetObjectItem(overlap, "request_id"), "ffffffffffffffffffffffffffffffff");
+            cJSON *result = command(MONITOR_OTA_STAGE, overlap); assert(!accepted(result)); cJSON_Delete(result); cJSON_Delete(overlap);
+            cJSON *changed = cJSON_Duplicate(request, true);
+            cJSON_SetValuestring(cJSON_GetObjectItem(changed, "source_token"),
+                                 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+            result = command(MONITOR_OTA_STAGE, changed); assert(!accepted(result)); cJSON_Delete(result); cJSON_Delete(changed);
+        }
+        if (strcmp(scenario, "queued_target_change_prevents_flash_write") == 0) changed_selection = true;
+        if (strcmp(scenario, "queued_pairing_change_prevents_transfer") == 0) ++access_revision;
+        if (strcmp(scenario, "queued_cancellation_never_connects") == 0) cancel();
+        monitor_ota_step();
+        const bool success = strcmp(scenario, "valid_image_stages_only_inactive_slot") == 0 ||
+                             strcmp(scenario, "alternate_running_slot_preserves_confirmed_image") == 0 ||
+                             strcmp(scenario, "new_pairing_invalidates_completed_stage") == 0 ||
+                             strcmp(scenario, "cancelling_completed_stage_removes_readiness") == 0 ||
+                             strcmp(scenario, "duplicate_and_overlapping_requests_do_not_restart_transfer") == 0;
+        if (success) {
+            expect_state("staged"); assert(begins == 1 && finishes == 1 && aborts == 0);
+            assert(memcmp(flash + target, image, image_size) == 0);
+            enqueue(); monitor_ota_step(); assert(begins == 1);
+            now = (now / 4000000 + 1) * 4000000;
+            char title[25], detail[25]; assert(monitor_ota_display(title, detail)); assert(strcmp(title, "OTA STAGED") == 0);
+            assert(strncmp(detail, "100% AAAAAA>", 12) == 0);
+            now += 2000000; assert(!monitor_ota_display(title, detail)); expect_state("staged");
+            if (strcmp(scenario, "new_pairing_invalidates_completed_stage") == 0) { ++access_revision; expect_state("failed"); }
+            if (strcmp(scenario, "cancelling_completed_stage_removes_readiness") == 0) { cancel(); expect_state("cancelled"); }
+        } else {
+            expect_state(strstr(scenario, "cancellation") ? "cancelled" : "failed");
+            if (source_failure || strstr(scenario, "queued_") || strstr(scenario, "tls_")) assert(begins == 0);
+            if (strcmp(scenario, "wrong_image_identity_never_erases") == 0) assert(begins == 0);
+            if (short_source || digest_failure || yield_hook == revoke) assert(finishes == 0);
+        }
+        protected_unchanged();
+    }
+    assert(locks == 0); cJSON_Delete(request); free(image); return 0;
+}

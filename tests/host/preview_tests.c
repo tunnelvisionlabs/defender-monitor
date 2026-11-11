@@ -280,6 +280,13 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < 5; ++i) monitor_preview_step();
         CHECK(fake_preview.draws == 1 && status().rendered == before.rendered);
         CHECK(status().last_rendered_capture_us == before.last_rendered_capture_us);
+    } else if (strcmp(scenario, "ota_progress_symbols_render_without_cropping_image") == 0) {
+        start(); monitor_preview_set_network("OTA DOWNLOADING", "50% ABCDEF>123456");
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(81, 27) == 0xffff); /* Percent symbol. */
+        CHECK(fake_preview_pixel(129, 27) == 0xffff); /* Current-to-candidate arrow. */
+        CHECK(fake_preview_pixel(24, 48) == 0x5a5a);
+        CHECK(fake_preview_pixel(215, 191) == 0x5a5a);
     } else if (strcmp(scenario, "network_feedback_keeps_complete_image_and_source_freshness") == 0) {
         start();
         char address[] = "192.0.2.1";

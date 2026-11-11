@@ -12,9 +12,11 @@ inspection and one requested raw image copy. The same service exposes
 authenticated HTTPS inspection and calibration using saved owner trust.
 `monitor_settings` owns persistent identity, connection settings, and access
 records; `monitor_wifi` applies confirmed Wi-Fi settings independently of
-capture/display. Application logs are separately framed diagnostics; use the
-[USB tool](../docs/usb-inspection.md) instead of a text-only serial monitor.
-Capture/preview continue without a connected client.
+capture/display. `monitor_ota` stages verified images in the inactive slot on a
+separate worker through the paired HTTPS service. Application logs are
+separately framed diagnostics; use the [USB tool](../docs/usb-inspection.md)
+instead of a text-only serial monitor. Capture/preview continue without a
+connected client.
 
 Use the SDK pin in `../toolchain.json` and an activated official SDK
 environment:
@@ -35,8 +37,9 @@ rollback-capable bootloader, and embeds the shared release/build identity. See
 Windows use. [USB installation](../docs/firmware-installation.md) verifies
 compatible writes and local startup; [recovery](../docs/firmware-recovery.md)
 has a prepared procedure and isolated bench artifacts, with physical acceptance
-pending. Recognition, MQTT publishing, OTA execution, and touch are not
-implemented.
+pending. [OTA staging](../docs/ota-staging.md) is implemented with physical
+acceptance pending. Recognition, MQTT publishing, OTA activation, and touch are
+not implemented.
 
 Add focused native components under `components/` with their first consumers,
 keeping `main/` for composition. Pin external components and retain their

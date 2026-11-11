@@ -300,6 +300,7 @@ def create_bundle(build_directory, output):
         shutil.copyfile(Path(__file__).with_name("install_firmware.py"), root / "install_firmware.py")
         shutil.copyfile(Path(__file__).with_name("setup_monitor.py"), root / "setup_monitor.py")
         shutil.copyfile(Path(__file__).with_name("calibrate_monitor.py"), root / "calibrate_monitor.py")
+        shutil.copyfile(Path(__file__).with_name("stage_firmware.py"), root / "stage_firmware.py")
         shutil.copyfile(Path(__file__).with_name("requirements.txt"), root / "requirements.txt")
         (root / "README.txt").write_text(
             "USB AND OTA FIRMWARE BUNDLE. Confirm the actual board/profile and port.\n"
@@ -316,8 +317,9 @@ def create_bundle(build_directory, output):
             "Chip detection alone does not prove complete board identity.\n"
             "Offline Wi-Fi/access setup: python setup_monitor.py --help\n"
             "Paired Wi-Fi calibration: python calibrate_monitor.py --help\n"
+            "Authenticated OTA staging: python stage_firmware.py --help\n"
             "Keep settings and owner trust files in an explicit private local directory.\n"
-            "OTA contains only the application; authenticated delivery/activation is not implemented.\n"
+            "OTA contains only the application; staging does not activate or restart it.\n"
             "Checksums establish integrity, not publisher trust. Use a trusted artifact source.\n",
             encoding="utf-8")
         verify_bundle(root)

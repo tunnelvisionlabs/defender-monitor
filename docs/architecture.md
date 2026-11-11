@@ -48,6 +48,7 @@ No MQTT publisher or recognition component exists.
 | `monitor_settings`    | Independent identity, connection, and inspection-access records          |
 | `monitor_wifi`        | Native station lifecycle from confirmed saved settings                   |
 | `monitor_build`       | Exact build identity and storage/hardware compatibility contract         |
+| `monitor_ota`         | Authenticated inactive-slot staging, verification, and cancellation      |
 
 Keep application composition in `firmware/main/`. Introduce focused ESP-IDF
 components under `firmware/components/` when the first implementation needs
@@ -78,3 +79,8 @@ partition layout, reserved persistent regions, build contract, and generated
 distribution artifacts. Calibration has its own bounded version-1 record in the
 reserved partition. The [USB installer](firmware-installation.md) consumes the
 artifact and inspection contracts to validate writes and confirm local startup.
+
+[OTA staging](ota-staging.md) reuses paired HTTPS commands to authorize a
+temporary Windows image source. A separate worker uses native HTTPS/OTA APIs to
+write and verify the inactive application slot. It does not select boot images
+or change settings; staging state and source trust last for that boot/session.
