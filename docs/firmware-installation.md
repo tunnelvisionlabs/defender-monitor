@@ -83,8 +83,9 @@ flash write. Secure Boot/encrypted-download targets are rejected; security
 overrides and fuse changes are not provided. Failed preflight may leave the
 device in its ROM loader; retry the explicitly selected valid workflow or
 request a reset. An interrupted write or failed restart may require the manual
-BOOT/RESET USB rescue procedure. That procedure and retained real configuration
-are validated separately by recovery work; they are not claimed by this step.
+BOOT/RESET [USB rescue procedure](firmware-recovery.md). Its controlled fault
+artifacts and bench checklist are prepared; manual access and retained real
+configuration still require the planned physical recovery trials.
 
 If Windows assigns another port after restart, explicitly select the new port
 and inspect against the chosen bundle. The installer does not silently choose
@@ -97,6 +98,12 @@ writing, and readback. Artifact bytes are captured and rechecked after bundle
 validation, so a changed source file cannot alter an approved write plan. Normal
 flashing diagnostics are suppressed in favor of the installer's staged results;
 private raw evidence belongs in ignored `local/` storage.
+
+Use `--progress` to emit flushed transfer/verification stage events to stderr
+while preserving the final JSON result on stdout. `transferring` means a write
+attempt is beginning, not that bytes have reached flash. This helps time the
+opt-in interrupted-installation trial; a failed attempt never implies recovery
+or successful startup.
 
 ## Validation evidence
 

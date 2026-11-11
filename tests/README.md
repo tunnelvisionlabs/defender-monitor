@@ -76,6 +76,16 @@ formats/bootloaders, interrupted transfer, failed verification, and wrong/frozen
 startup confirmation. No test scans or accesses physical devices. See the
 [installer](../docs/firmware-installation.md) for opt-in hardware validation.
 
+Recovery-kit tests also consume the separately built
+`tests/firmware/recovery_fixture` project. Build it with the pinned SDK before
+running the Python suite; set `MONITOR_TEST_RECOVERY_BUILD` to an absolute path
+when using a non-default build directory. Tests verify real fault-image
+integrity and isolation from normal release bundles, SDK/size compatibility,
+tamper rejection, and preservation through interrupted-write recovery with the
+shared flash/serial fake. Nothing flashes the fixture automatically. Follow the
+[recovery procedure](../docs/firmware-recovery.md) only during the explicitly
+authorized USB visit; all physical cases remain separate from these tests.
+
 Settings tests reuse the pinned SDK's JSON/TLS sources, with NVS and entropy
 fakes. Set `IDF_PATH` (or CMake `MONITOR_IDF_PATH`) to that SDK and use its
 Python environment for ephemeral fictional fixture generation. They cover

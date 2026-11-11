@@ -21,6 +21,7 @@ After compiling, run these commands from the repository root:
 python -m pip install -r tools/requirements.txt
 python tools/firmware_bundle.py create --build firmware/build --output artifacts/defender-monitor
 python tools/firmware_bundle.py verify --bundle artifacts/defender-monitor
+idf.py -C tests/firmware/recovery_fixture build
 python -m unittest discover -s tests/tools -v
 ```
 
@@ -29,6 +30,13 @@ directory, set `MONITOR_TEST_BUILD` to its absolute path. Output must be a new
 directory; the tool does not replace an existing bundle. The CI verification
 workflow builds, tests, and retains the bundle as an artifact without creating a
 GitHub release.
+
+The tooling suite also validates an isolated bench-only recovery application;
+set `MONITOR_TEST_RECOVERY_BUILD` when its build is outside the default
+directory. The [recovery guide](firmware-recovery.md) describes preparation of a
+separate kit with a healthy bundle, fault app, and private evidence template. CI
+retains that kit separately from the normal USB/OTA bundle. Neither artifact
+preparation nor CI performs physical recovery tests.
 
 The manifest includes the parsed partition table, protected regions, exact build
 identity, application/bootloader compatibility, image sizes and SHA-256 hashes,

@@ -212,11 +212,19 @@ class Installer:
     """Production orchestration with fakes only at USB, flash, and clock boundaries."""
 
     def __init__(self, backend_factory=EspBackend, enumerate_ports=comports,
-                 serial_factory=usb.open_port, clock=time.monotonic, sleep=time.sleep):
+                 serial_factory=usb.open_port, clock=time.monotonic, sleep=time.sleep,
+                 progress=None):
         self.backend_factory, self.enumerate_ports = backend_factory, enumerate_ports
         self.serial_factory, self.clock, self.sleep = serial_factory, clock, sleep
         self.stage = "not_started"
         self.write_started = False
+        self.progress = progress
+
+    def report(self, stage):
+        """Emit a stage before its work; transfer entry does not prove bytes were written."""
+        self.stage = stage
+        if self.progress is not None:
+            self.progress(dict(stage=stage, write_started=self.write_started))
 
     def inspect(self, port, profile, expected=None, timeout=3):
         with self.serial_factory(port) as connection:
@@ -284,9 +292,10 @@ class Installer:
                 return dict(result, outcome="planned; flash unchanged; restart requested")
             if command != "install":
                 raise InstallError("Unsupported installer operation")
-            self.stage, self.write_started = "transferring", True
+            self.write_started = True
+            self.report("transferring")
             target.write(plan)
-            self.stage = "verifying_flash"
+            self.report("verifying_flash")
             target.verify(plan)
             self.stage = "restarting"
             target.restart()
@@ -307,9 +316,11 @@ def main(argv=None):
     parser.add_argument("--port", required=True)
     parser.add_argument("--profile", choices=[usb.PROFILE], required=True)
     parser.add_argument("--mode", choices=["initial", "compatible-update"], required=True)
+    parser.add_argument("--progress", action="store_true", help="Print transfer stage events to stderr")
     parser.add_argument("command", choices=["plan", "install"])
     args = parser.parse_args(argv)
-    installer = Installer()
+    installer = Installer(progress=(lambda event: print(json.dumps(event), file=sys.stderr, flush=True))
+                          if args.progress else None)
     try:
         print(json.dumps(installer.run(args.bundle, args.port, args.profile, args.mode, args.command), indent=2))
         return 0

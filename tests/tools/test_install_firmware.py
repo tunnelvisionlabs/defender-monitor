@@ -161,8 +161,12 @@ class InstallerTests(unittest.TestCase):
 
     def test_initial_install_can_start_without_an_application_console(self):
         self.device.failure = "no_inspection_before"
+        before = bytes(self.device.flash)
         result = self.run_install()
         self.assertEqual(result["outcome"], "confirmed")
+        for region in self.manifest["persistent_regions"]:
+            start, end = region["offset"], region["offset"] + region["size"]
+            self.assertEqual(before[start:end], self.device.flash[start:end])
 
     def test_prior_layout_data_is_protected_from_initial_install(self):
         self.device.failure = "no_inspection_before"
@@ -288,6 +292,34 @@ class InstallerTests(unittest.TestCase):
             self.run_install()
         self.assertEqual(self.installer.stage, "transferring")
         self.assertEqual(self.device.restarts, 0)
+
+    def test_interrupted_app_update_can_be_rescued_without_erasing_saved_records(self):
+        before = bytes(self.device.flash)
+        self.device.failure = "interrupted"
+        with self.assertRaises(OSError):
+            self.run_install("compatible-update")
+        self.assertEqual([p.role for p in self.device.writes], ["app"])
+        # The boundary erased the app before losing the transfer; its console is unavailable.
+        self.device.failure = "no_inspection_before"
+        self.assertEqual(self.run_install("initial")["outcome"], "confirmed")
+        for region in self.manifest["persistent_regions"]:
+            start, end = region["offset"], region["offset"] + region["size"]
+            self.assertEqual(before[start:end], self.device.flash[start:end])
+
+    def test_progress_reports_transfer_before_write_and_verification_after_write(self):
+        events = []
+        self.installer.progress = lambda event: events.append((event, len(self.device.writes)))
+        self.run_install("compatible-update")
+        self.assertEqual(events, [({"stage": "transferring", "write_started": True}, 0),
+                                  ({"stage": "verifying_flash", "write_started": True}, 1)])
+
+    def test_interrupted_write_never_emits_a_verification_progress_event(self):
+        events = []
+        self.installer.progress = events.append
+        self.device.failure = "interrupted"
+        with self.assertRaises(OSError):
+            self.run_install("compatible-update")
+        self.assertEqual(events, [{"stage": "transferring", "write_started": True}])
 
     def test_failed_verification_does_not_restart_or_confirm(self):
         self.device.failure = "verify"
