@@ -1,50 +1,35 @@
 # Defender RO monitor
 
-A camera-based, non-intrusive monitor for a US Water Systems Defender whole home
-reverse osmosis (RO) unit, with readings available in Home Assistant.
+A camera-based, non-intrusive monitoring project for a US Water Systems Defender
+whole home reverse osmosis (RO) unit and Home Assistant.
 
-The planned device uses a **Seeed Studio XIAO ESP32S3 Sense** and a **Seeed
-Studio Round Display for XIAO**. A repeatable 3D-printed mount will hold the
-camera over the Defender control panel, with a full shroud to exclude external
-light. The firmware will interpret the panel on the ESP32 and report its
-observations. The owner supplies the Defender and Home Assistant installation.
+The device uses a **Seeed Studio XIAO ESP32S3 Sense** and a **Seeed Studio Round
+Display for XIAO**, held over the control panel by a printed carrier. The owner
+supplies the Defender and Home Assistant installation.
 
 ## Current status
 
-The firmware implements camera acquisition and Round Display preview for the
-recorded XIAO ESP32S3 Sense / OV3660 profile, with bounded ownership,
-acquisition provenance, source-age handling, and local USB diagnostics.
-Camera-only cold startup and five-minute camera-only and combined-driver trials
-pass on the supplied assembly. Combined cold-start diagnostics also pass after
-the orientation/color correction. The owner confirms upright, unmirrored
-UI/camera output and correct colors with USB pointing down on the current build.
-The proposed lens-to-panel target is 39–42 mm. Initial mounted lights-out
-testing showed clipped characters and halos with automatic exposure/gain
-enabled; manual tuning now produces distinct strokes in the sampled scene. Final
-optical/enclosed checks remain planned. The current native
-camera/preview/settings/Wi-Fi tests pass. See
-[preview and optical measurements](docs/preview-and-optics.md).
+The firmware captures images from the recorded OV3660 profile and shows a live
+Round Display preview. Capture and rendering have bounded ownership and source
+freshness checks. See [camera capture](docs/camera-capture.md) and
+[preview and optical measurements](docs/preview-and-optics.md) for the contracts
+and measured hardware evidence.
 
-[Wi-Fi calibration](docs/calibration.md) now implements manual camera controls,
+[Wi-Fi calibration](docs/calibration.md) implements manual camera controls,
 validated panel profiles, per-segment alignment outlines, and durable
 save/reload. Remote application, saved readback, and independent cold-start
 reload pass on the current carrier. The provisional profile marks observed
-segments and keeps unobserved geometry unknown.
+segments and keeps unobserved geometry unknown. The computer client currently
+uses profile files and commands. Editable
+[mounting fit coupons and a carrier prototype](hardware/mount/README.md) include
+measured fit results and printing instructions.
 
-Recognition, touch behavior, MQTT publishing, and the complete light shroud are
-not implemented. Editable
-[mounting fit coupons and a full carrier prototype](hardware/mount/README.md)
-are available for physical trials. The first carrier's gross fit passes, with
-placement play that needs fine alignment. A matching 45-degree tray/recess
-revision awaits printing. There is no installable Home Assistant custom
-integration. See [camera capture](docs/camera-capture.md) for the implemented
-contract, bring-up targets, and remaining hardware checks.
-
-The build also produces validated [USB/OTA bundles](docs/firmware-bundles.md)
-with an OTA-ready flash layout and exact running-build identity. Wireless
-updates and manual recovery validation remain planned. A
+The build produces validated [USB/OTA bundles](docs/firmware-bundles.md) with an
+OTA-ready flash layout and exact running-build identity. A
 [Windows USB installer](docs/firmware-installation.md) validates targets and
 write plans, preserves declared data regions, and confirms local startup.
+[USB recovery procedures and test artifacts](docs/firmware-recovery.md) are
+prepared; physical recovery acceptance is not complete.
 
 [USB inspection](docs/usb-inspection.md) exposes exact build/camera/progress
 information and owner-requested private images through a bounded local protocol.
@@ -56,24 +41,25 @@ connects independently with offline correction and local/USB status.
 [Authenticated Wi-Fi inspection](docs/wifi-inspection.md) shares the same image
 and device contracts, using saved owner trust without MQTT or Home Assistant.
 
-The initial Home Assistant connection will use MQTT discovery through Home
-Assistant's existing MQTT integration. A broker is an additional deployment
-prerequisite. Add a custom integration only if a demonstrated requirement cannot
-be met adequately through MQTT.
+Recognition, MQTT publishing, OTA execution, touch behavior, the visual
+calibration editor, and the complete light shroud are not implemented. There is
+no installable Home Assistant integration. Requirements and implementation order
+are tracked in the
+[MVP Story](https://github.com/tunnelvisionlabs/defender-monitor/issues/1).
 
-This is an observation project: the planned monitor will not operate the RO
-controls or modify its electrical connections or plumbing. Camera observations
-describe what the panel shows; they do not independently measure water quality.
+This is an observation project: the monitor does not operate the RO controls or
+modify its electrical connections or plumbing. Camera observations describe what
+the panel shows; they do not independently measure water quality.
 
 ## Repository layout
 
 | Path                 | Purpose                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------ |
 | `firmware/`          | Direct ESP-IDF camera bring-up application and components                            |
-| `integrations/mqtt/` | MQTT and Home Assistant discovery design                                             |
-| `hardware/mount/`    | Mount requirements, editable carrier/fit models, and measured assembly reference     |
+| `integrations/mqtt/` | MQTT implementation boundary                                                         |
+| `hardware/mount/`    | Editable carrier/fit models and measured assembly reference                          |
 | `tests/`             | Firmware/tooling regression tests and CAD export checks                              |
-| `docs/`              | Architecture, hardware investigation, development, and roadmap                       |
+| `docs/`              | Architecture, hardware evidence, operating guides, and development                   |
 | `local/`             | Ignored private configuration, calibration, images, and evidence; create when needed |
 | `toolchain.json`     | Firmware SDK and target selection                                                    |
 | `.github/workflows/` | Formatting, firmware compilation, and camera host tests                              |
@@ -104,11 +90,10 @@ configuration refresh required for an existing scaffold build.
 ## Project notes
 
 - [Architecture and boundaries](docs/architecture.md)
-- [Hardware facts and open questions](docs/hardware.md)
-- [MQTT integration direction](integrations/mqtt/README.md)
-- [Mount and shroud requirements](hardware/mount/README.md)
+- [Hardware facts and constraints](docs/hardware.md)
+- [MQTT implementation boundary](integrations/mqtt/README.md)
+- [Carrier models and printing](hardware/mount/README.md)
 - [Testing and evidence](docs/testing.md)
-- [Development roadmap](docs/roadmap.md)
 - [Contribution and writing guidance](docs/contributing.md)
 
 ### Local Codex initialization prompt

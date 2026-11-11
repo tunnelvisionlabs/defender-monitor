@@ -147,14 +147,15 @@ bounded log records can wait; diagnostics are truncated/dropped under
 backpressure so they cannot stop capture or preview. One USB writer emits
 frames.
 
-## Access and future setup
+## Physical access
 
 This is an unauthenticated physical USB inspection interface. Framing provides
 integrity, not secrecy or authenticated owner identity. Anyone with port access
 can request an image. [Offline setup](device-setup.md) now handles credential
 entry and pairing through the same versioned framing, with private input and
-redacted responses. Calibration mutation remains planned. Boot tokens are not
-credentials or stable identity; stored-secret protection is described in setup.
+redacted responses. [Calibration commands](calibration.md) also use this
+connection. Boot tokens are not credentials or stable identity; stored-secret
+protection is described in setup.
 
 ## Verification
 

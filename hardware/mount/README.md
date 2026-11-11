@@ -9,24 +9,9 @@ external libraries. Further geometry follows the physical measurements and
 optical trials in [hardware notes](../../docs/hardware.md). Keep editable
 sources here and development exports in ignored `exports/`.
 
-## Intended result
-
-Hold the complete XIAO ESP32S3 Sense, camera, and Round Display assembly at a
-known location and orientation over the Defender panel. Provide a full shroud
-that excludes external light, including seams and cable openings. Tool-free
-removal and reinstallation must return the camera to a repeatable position
-without requiring recalibration. The owner permits fine physical adjustment
-using a local live-image/expected-outline aid from the existing saved
-calibration; that aid is now implemented. Installed precision adjustment proved
-difficult, so computer-side profile corrections are also essential. Geometry
-changes still require calibration review, and repeatable refitting remains
-unverified.
-
-Keep the assembly non-intrusive and serviceable: retain access to RO controls
-and service points through a removable design, avoid permanent RO modifications,
-provide cable strain relief, and preserve USB/recovery access. Account for the
-display's usability, antenna clearance, heat, moisture, and reflections inside
-the shroud. An opaque enclosure alone does not prove stable image quality.
+The owner's prototype setup is a Bambu P1S with a 0.4 mm nozzle, black matte
+PETG, and digital calipers. The carrier uses mechanical attachment. Moisture
+exposure at the installation remains an unresolved enclosure design input.
 
 ## Current design inputs
 
@@ -53,13 +38,7 @@ and final enclosed optical/thermal behavior still need their corresponding
 measurements. See [preview and optics](../../docs/preview-and-optics.md) for
 orientation changes, trial evidence, and remaining checks.
 
-A steady temporary camera support is unavailable. The first printed carrier now
-supports development calibration trials. Remaining carrier/bevel work and
-detailed measurements are paused at the owner's request; a provisional profile
-has been applied, saved, and cold-reloaded over Wi-Fi. Establish the final
-profile after the carrier/shroud geometry settles.
-
-### Candidate upper-right screw anchor
+### Upper-right screw anchor
 
 The latest owner photograph shows an existing screw at the upper-right white
 enclosure corner, beside the raised panel rim. The owner confirms that a **1.0
@@ -93,33 +72,20 @@ head's bottom edge**. Both lips are beveled, and their height/profile remain
 unmeasured. These distances bound the first coupon's nominal footprint; they do
 not yet define usable locating contacts.
 
-Use the fork directly for the next carrier prototype, with locating contacts
-against measured enclosure surfaces to prevent rotation. Loaded retention and
-repeatability still need verification. A fixed base with a separately detachable
-carrier remains an option if the full carrier cannot use that path reliably.
-Keep the thin clamped section short and supported by thicker geometry where
-space permits; its actual stiffness and holding behavior need printed fit/load
-checks.
-
 The local fork and guide trials below establish insertion for those pieces. The
 raised bevel profile remains approximate; check clearance with the long carrier
 rather than inferring the profile from the photograph. Screw removal and a
 free-screw length measurement are not needed.
 
-Use the measured corner geometry to choose locating surfaces; a single screw's
-clamping friction must not be the only feature establishing camera orientation.
-Full carrier and optical fit remain separate checks.
-
 The owner reports approximately **23 mm from the screw-seat flange face to the
-machine behind it**. Use **20 mm rearward guide depth** for the next trial,
-leaving nominally 3 mm before the machine; the guides do not hook behind or
-contact that machine. The flat flange face extends approximately **20 mm from
-the top and right edges** near the screw. Face contacts must remain inside that
-corner border. Outside the flange, the owner confirms room for guides
-approximately **25 mm from the corner** on each edge. At that distance, contact
-on the front face would encounter the bevel, so route the longer rails outside
-the flange instead. These are approximate owner inputs; a printed guide fit must
-establish actual seating and available insertion travel.
+machine behind it**. The anchor uses **20 mm rearward guide depth**, leaving
+nominally 3 mm before the machine; the guides do not hook behind or contact that
+machine. The flat flange face extends approximately **20 mm from the top and
+right edges** near the screw. Face contacts must remain inside that corner
+border. Outside the flange, the owner confirms room for guides approximately
+**25 mm from the corner** on each edge. At that distance, contact on the front
+face would encounter the bevel, so the longer rails run outside the flange
+instead. The guide coupon's accepted fit is recorded below.
 
 ### Panel layout and camera aim point
 
@@ -210,13 +176,11 @@ the owner expects it to remain undisturbed in service. Preserve the stock camera
 pose and keep the screen visible. Use the circular mating seat to establish
 depth and support the tray rather than using the locating pins as axial stops.
 
-Set the tray angle using live preview before calibration and provide a simple
-orientation reference mark. Keying the tray to the shroud is deferred until the
-correct orientation is established. A rotationally unique final fit remains
-available for the later refit work. Since the lens is offset 18.9 mm vertically
-from the screen center, rotating the tray also moves the lens axis in the panel
-plane; verify framing at the chosen angle. The prototype's adjustable fit does
-not yet establish refit/calibration repeatability.
+Set the tray angle using live preview before calibration. The tray has a
+reference mark but no rotational key. Since the lens is offset 18.9 mm
+vertically from the screen center, rotating the tray also moves the lens axis in
+the panel plane; verify framing at the chosen angle. The prototype's adjustable
+fit does not yet establish refit/calibration repeatability.
 
 The [official Round Display resources][round-display-resources] provide v1.0 and
 v1.1 Eagle PCB archives. Both use the same J6/J7/J8 mounting pad centers in
@@ -233,9 +197,8 @@ approximately **36.988 mm** for either other pair. These are vendor nominal
 references, not measurements of the owner's board; orientation relative to the
 USB-down camera-side view still needs checking. The `H1P-3.5/2.2MM-PASTE`
 package declares a 2.2 mm PCB drill and 3.5 mm pad diameter. That does not
-establish the usable opening or depth of a fitted threaded boss. Select pin
-diameter, engagement length, support lands, and tray cutouts from the actual
-assembly and a fit print.
+establish the usable opening or depth of a fitted threaded boss. The physical
+pin-fit and tray trials below establish the prototype choices.
 
 The inspected archive SHA-256 values are
 `798177b2f194dfc361063bb2303a32555349091b856ee4e1ada1467703694389` (v1.0) and
@@ -539,45 +502,3 @@ geometry checks; the V02 bevel fit remains pending.
 
 [print-design]:
   https://help.prusa3d.com/article/modeling-with-3d-printing-in-mind_164135
-
-## Measurements before modeling
-
-Start with enclosure views and a few coarse measurements to choose attachment
-surfaces. Photograph the installed panel straight on and from an accessible
-top/side angle, showing the housing lip, nearby obstructions, and existing
-fasteners. Measure the outer white housing's face width, face height, and
-front-to-back depth in millimeters, naming the edges used. Record the tool and
-approximate uncertainty; inaccessible dimensions remain unknown.
-
-The owner has digital calipers and a Bambu P1S with a 0.4 mm nozzle and black
-matte PETG for prototypes. Mechanical attachment is preferred. Establish the
-actual USB cable/plug and accessible locating surfaces before choosing the
-retention geometry. Keep the existing stock camera pose. Detailed locating and
-electronics retention measurements follow selection of the attachment approach;
-photographs alone do not establish fit dimensions. Use a small fit coupon to
-check the selected printed clearance before a complete carrier. Raw photographs
-stay in ignored `local/`.
-
-| Parameter                          | Evidence needed                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Panel envelope and mounting datums | Actual Defender panel dimensions, surrounding clearances, and permitted attachment surfaces      |
-| Observable region                  | Bounds and depth of every required display/indicator region                                      |
-| Camera geometry                    | Sensor/lens identity, measured working distance, focus, field of view, and orientation           |
-| Board stack                        | Assembled dimensions, connectors, cable bend space, and display access                           |
-| Light exclusion                    | Seam overlap, cable entry, panel contact surface, and candidate opaque material                  |
-| Attachment repeatability           | Seating/retention method and measured pose changes after removal                                 |
-| Thermal and service space          | Measured temperature, ventilation compatible with light exclusion, antenna clearance, and access |
-| Printing                           | Chosen material, process tolerances, orientation, fasteners, and fit allowances                  |
-
-Do not substitute guessed dimensions. Record units and coordinate datums with
-the model, and relate its revision to compatible camera calibration. Decide
-material and sealing details from the actual installation conditions.
-
-## Acceptance when a model exists
-
-Verify fit on the actual panel and assembled boards. Check full region coverage,
-focus, reflections, and readings under changed external lighting. Repeat removal
-and reinstallation, inspect cable strain and service access, and record
-sustained temperature/power behavior inside the completed shroud. Keep private
-photos and raw trial logs in `local/`; publish only sanitized measurements and
-conclusions.

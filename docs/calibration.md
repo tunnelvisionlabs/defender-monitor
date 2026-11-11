@@ -8,10 +8,9 @@ Remote camera adjustment, profile application, segment alignment, durable
 readback, and cold-start reload have been exercised on the supplied assembly.
 The current computer client uses profile files and commands.
 
-The current printed carrier provides support for development trials while its
-remaining mechanical work is deferred. Profiles made before the final shroud and
-geometry settle are provisional. Changes to the mount, tray angle, stock camera
-pose, sensor, or panel require a framing/calibration review.
+Profiles made before the final shroud and geometry settle are provisional.
+Changes to the mount, tray angle, stock camera pose, sensor, or panel require a
+framing/calibration review.
 
 ## Owner workflow
 

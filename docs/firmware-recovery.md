@@ -7,9 +7,7 @@ Offline builds and simulated installer tests do not establish those results.
 
 Recovery restores a known-compatible monitor application. It does not operate
 the Defender, implement OTA, reset owner settings, or establish recognition
-accuracy. Keep the monitor at the desk until the separately planned complete OTA
-installation, update, and rollback trials also pass, so these checks share one
-USB visit.
+accuracy.
 
 ## Prepare without moving the monitor
 

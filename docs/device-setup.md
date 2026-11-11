@@ -139,5 +139,6 @@ physical power-loss/rescue acceptance are separate steps.
 The Windows trial passed on the selected assembly: Wi-Fi-only save, public
 certificate/identity readback, explicit re-pairing, invalid replacement, offline
 restart, and compatible-update retention. Fourteen native settings scenarios and
-72 tooling tests pass. Physical calibration retention is not claimed because
-calibration storage is not implemented yet.
+72 tooling tests passed for that trial. Calibration storage was not part of that
+build; subsequent save/reload evidence is recorded in
+[calibration](calibration.md#physical-trial-2026-11-11).

@@ -23,23 +23,6 @@ Documentation-only work needs review and applicable formatting/link checks,
 without tests that assert prose or placeholder file existence. Add test
 infrastructure when the first meaningful behavior needs it.
 
-## Behavior to protect as features arrive
-
-- Recognition produces a correct observation for verified, calibrated panel
-  regions, and rejects ambiguous, occluded, transitional, or invalid input.
-- Camera/mount changes invalidate incompatible calibration. Image ownership and
-  bounded memory prevent stale buffers from becoming fresh observations.
-- Freshness expires predictably. A retained value, connected broker, or running
-  ESP32 does not conceal a failed or unreadable camera.
-- MQTT discovery creates the intended Home Assistant device and entities with
-  stable identity; reconnects and restarts do not create duplicates or report
-  stale readings as current. Test broker and HA restart cases independently.
-- Invalid settings, authentication failures, full storage, and interrupted work
-  have documented outcomes. Credentials are not emitted in diagnostics.
-
-These are future acceptance concerns, not an existing API or payload contract.
-Agree field-specific examples and thresholds when the related feature is built.
-
 ## Production paths and external boundaries
 
 Exercise public results, observations, MQTT messages, Home Assistant states,

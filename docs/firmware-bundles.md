@@ -94,27 +94,27 @@ installation.
 
 `nvs` is reserved for SDK system settings. Separate NVS partitions reserve
 `monitor_id` for stable identity, `monitor_cfg` for connection/update-trust
-settings, and `monitor_cal` for calibration. These are reserved regions, not
-implemented records. `storage_abi` versions their arrangement; the storage
-owners will introduce their record schemas. Ordinary configuration replacement
-must not replace identity or calibration.
+settings, and `monitor_cal` for calibration. `storage_abi` versions their
+arrangement. [Settings](device-setup.md) and [calibration](calibration.md)
+define the implemented record schemas and save/reload behavior. Ordinary
+configuration replacement preserves the independent identity and calibration
+records.
 
-Compatibility checks must compare the hardware profile, exact partition-table
-digest/layout, storage ABI, record formats once introduced, application size,
-and installed bootloader capability. A changed layout or unsupported record
-format requires a separately planned migration or explicitly requested reset;
-neither an application update nor storage initialization may silently erase it.
-The earlier factory-only development layout is incompatible with this layout. No
+The [USB installer](firmware-installation.md) checks the hardware profile,
+partition layout, observable storage ABI, image size, and bootloader capability
+for the selected operation. Storage owners validate their record formats. A
+changed layout or unsupported record format requires a deliberate service
+decision; neither update nor storage initialization silently erases it. The
+earlier factory-only development layout is incompatible with this layout. No
 calibration or connection records existed in that development firmware. Its
 application bytes may occupy the newly reserved regions; raw installation does
-not initialize them. The installer must distinguish that first-install case from
-an update of an existing compatible layout before initializing storage.
+not initialize them. See the installer and recovery guides for supported write
+plans and the limits of compatibility checks without a responding application.
 
-The build enables SDK application rollback support, but this step does not
-select OTA candidates or confirm pending images. Those behaviors, including a
-bounded health deadline and automatic recovery, remain future work. A signed
-image/Secure Boot trust chain is not configured; checksums alone authenticate
-neither firmware nor its publisher.
+The build enables SDK application rollback support, but OTA staging, activation,
+and health confirmation are not implemented. A signed image/Secure Boot trust
+chain is not configured; checksums alone authenticate neither firmware nor its
+publisher.
 
 ## Initial validation
 
@@ -125,7 +125,8 @@ distribution tests passed under Python 3.12.14, and the standalone tool verified
 the generated bundle. This established compilation and artifact consistency
 before physical installation. Subsequent
 [USB inspection trials](usb-inspection.md) record installation of this layout;
-the full installer and OTA behavior still require their own acceptance.
+[installer evidence](firmware-installation.md#validation-evidence) records the
+later initial-install and compatible-update trials.
 
 References:
 [ESP-IDF partition tables](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/api-guides/partition-tables.html),

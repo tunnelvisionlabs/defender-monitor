@@ -139,11 +139,11 @@ implementation][display-reference].
 
 The camera's reviewed signal set does not overlap the LCD's control/SPI pins.
 Native capture and a visible live preview have operated together on the supplied
-assembly with empty SD slots and stock wiring. Wi-Fi and enclosed full-load
-operation remain unverified. UART0 TX/RX on GPIO43/44 are connected to display
-functions, so plan to use the onboard native USB path for computer assistance
-instead of assuming those header pins are available for a separate serial cable.
-Confirm USB startup and recovery behavior with the pinned SDK during bring-up.
+assembly with empty SD slots and stock wiring.
+[Wi-Fi inspection trials](wifi-inspection.md) record concurrent networking and
+image transfer; enclosed full-load operation remains unverified. UART0 TX/RX on
+GPIO43/44 are connected to display functions, so computer assistance uses native
+USB rather than those header pins.
 
 Both microSD circuits remain physically wired to GPIO7/8/9. The expansion
 schematic's populated R12 selects GPIO21 for Sense card select; the alternative
@@ -207,27 +207,6 @@ Published sizes are reference envelopes only: the [series guide][series] lists
 21 by 17.8 mm for the base and 15 mm height with the Sense expansion; the
 [display guide][round-guide] lists 39 by 39 mm for its board. Actual header,
 lens, connector, and cable protrusions must be measured before CAD uses them.
-
-| Evidence needed             | How to record it                                                                                                                                  | Completion boundary                                                                                                                                                                                                            |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Complete stack envelope     | Owner reports 43 by 43 by 28.7 mm using the screen-face datum; record method/uncertainty when fit precision is needed                             | Initial envelope recorded; detailed fit measurements belong to mount design                                                                                                                                                    |
-| Display orientation         | Owner verifies upright, unmirrored USB-down view and correct colors; stock camera retained                                                        | Screen datum established; actual panel/mount geometry remains to be measured; see [preview evidence](preview-and-optics.md)                                                                                                    |
-| Cable fit and clearances    | A compact cable is a proposed option; plug projection, bend space, and insertion/removal clearance are unmeasured                                 | [Carrier design](https://github.com/tunnelvisionlabs/defender-monitor/issues/20) selects/measures the cable; [shroud work](https://github.com/tunnelvisionlabs/defender-monitor/issues/21) verifies the installed service path |
-| Recovery access             | BOOT/RESET reachability is unknown; no recovery trial has been performed                                                                          | [Recovery validation](https://github.com/tunnelvisionlabs/defender-monitor/issues/16) establishes the procedure, including any removals; shroud work preserves that access                                                     |
-| Antenna                     | Owner confirms the supplied antenna is attached for Wi-Fi trials; routing and clearance remain unmeasured                                         | Attachment verified; carrier work owns routing/clearance, and OTA remains planned                                                                                                                                              |
-| Switches and cards          | Both SD slots empty; preserve the reported open KE setting and distinguish it from the separate power switch                                      | Initial card/switch inventory recorded; circuit matching remains conditional                                                                                                                                                   |
-| Runtime identity and memory | PID `0x3660`, 8 MB flash, and 8 MB PSRAM confirmed; camera-only and combined camera/preview free memory reported                                  | [Capture](camera-capture.md) and [preview](preview-and-optics.md) evidence record native trials; networking and enclosed loads still require measurement                                                                       |
-| Power and temperature       | Record supply/cable, ambient conditions, measurement locations, startup/capture/display load, voltage/brownout behavior, current, and temperature | Measured bring-up results first; Wi-Fi/OTA and enclosed full-load trials later                                                                                                                                                 |
-
-The board-identification investigation recorded the owner's assembly-envelope
-measurement and the available circuit references. Subsequent native firmware has
-booted and acquired frames; its results and remaining acceptance checks are
-recorded separately in [capture evidence](camera-capture.md). No electrical or
-thermal measurements are claimed. Screen rotation, cable-specific fit, and
-recovery operability belong to their existing implementation and validation
-steps. Antenna routing and standalone supply selection remain deployment
-details. Unknown PCB revisions, clearances, and physical behavior remain
-explicitly unverified until their corresponding checks are performed.
 
 ## Reference revisions
 

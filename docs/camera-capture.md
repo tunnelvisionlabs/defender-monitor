@@ -146,7 +146,7 @@ bring-up. No physical camera fault was induced; init/capture failure, stale
 input, and slow-consumer behavior have host SDK-boundary coverage. Voltage,
 current, ambient temperature, and component temperature were not measured.
 
-## Physical acceptance procedure and remaining checks
+## Capture bench procedure
 
 Use an explicitly authorized target and the exact built images. Routine builds,
 host tests, and CI do not select, reset, flash, or provision hardware.
@@ -165,9 +165,6 @@ host tests, and CI do not select, reset, flash, or provision hardware.
 4. Record acquisition/init failure behavior and gaps separately from the host
    simulations. No camera-disconnection or live-installation manipulation is
    part of automatic checks.
-5. Keep image visibility/segment discernibility and camera/display coexistence
-   unverified until preview/optical work exercises them. Keep all unperformed
-   checks explicitly open.
 
 References:
 [pinned camera driver](https://github.com/espressif/esp32-camera/tree/v2.1.9),

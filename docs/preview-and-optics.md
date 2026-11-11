@@ -212,9 +212,7 @@ correctly colored.
 
 The owner reports forgiving lens-to-indicator placement and proposes **39–42 mm
 lens to panel** as the design target. The complete three-character display and
-both LEDs fit comfortably in the field of view. Prefer the complete uncropped
-image for the later verification/evidence display, with concise interpretation
-labels; recognition may still use calibrated source regions. This is an initial
+both LEDs fit comfortably in the field of view. This is an initial
 owner-reported coverage result and a proposed placement range, not a measured
 focus envelope, manufacturing tolerance, or numeric field-of-view measurement.
 
@@ -234,15 +232,11 @@ scenarios are unverified for this revision, not failed assertions or passes. The
 earlier 49-scenario result belongs to the preceding orientation. No signing
 policy or test behavior was changed to bypass the block.
 
-The owner reports clean desk testing and directs that panel behavior be assumed
-clean until contrary evidence appears. Accept that assumption for continued
-prototype/carrier work at the 39–42 mm target; do not wait for a separate
-initial shielded 30-second trial. That trial was not performed, and no new
-panel-state, numeric field-of-view, exposure-time, temperature, or electrical
-measurements are implied. Source resolution and exposure defaults remain
-provisional. Revisit the assumption if artifacts appear and during the already
-planned printed-shroud and integrated optical trials. The worksheet below
-remains available for those observations.
+The owner accepted clean desk behavior as a provisional design basis at the
+39–42 mm target. The initial shielded 30-second trial was not performed; this
+does not establish panel-state coverage, numeric field of view, exposure time,
+temperature, or electrical margins. The later mounted dark-scene observation
+below records the artifacts subsequently found.
 
 ### Mounted dark-scene observation: 2026-11-11
 
@@ -272,7 +266,7 @@ evidence. Native exported images retain sensor axes, independently of the LCD's
 USB-down display transform. No new numeric field of view, lens-spacing
 measurement, calibrated region, or recognition result is established here.
 
-## Bench acceptance procedure and remaining checks
+## Preview bench procedure
 
 1. Install the exact built image on an authorized target. Confirm native
    startup, PSRAM, the sensor, display readiness, and allocation success.
@@ -293,7 +287,7 @@ measurement, calibrated region, or recognition result is established here.
 The Defender is away from the development computer. Use a USB power source at
 the panel and inspect it remotely over authenticated Wi-Fi, recording physical
 measurements beside it. A steady temporary fixture is unavailable; use the
-printed carrier, followed by the shroud, to establish the actual geometry.
+printed carrier to establish the actual geometry.
 
 For each trial, record the following. Distances refer to the front of the camera
 lens and the control-panel face, along the viewing direction. Do not substitute
@@ -316,12 +310,10 @@ PCB spacing for working distance.
 Try several measured distances bracketing a useful fit. A single readable view
 does not establish a placement tolerance. The optical envelope must name the
 tested distance range, orientation, visible margins, focus, lighting/shield,
-panel states, and gaps. Camera exposure/gain/white-balance remain at the pinned
-driver's startup defaults; no manual override is implemented. Record exposure
-appearance and refresh effects without inventing exposure times. A fixed
-exposure configuration or additional source-frame inspection may be needed after
-these observations. Final calibration and interpretation labels remain separate
-work.
+panel states, and gaps. Record the actual exposure/gain/white-balance settings;
+the [calibration tool](calibration.md) supports manual controls and
+applied-value readback. Exposure/gain codes are not measured exposure times or
+physical gains.
 
 References:
 [native display component](https://components.espressif.com/components/espressif/esp_lcd_gc9a01/versions/2.0.4/readme),
