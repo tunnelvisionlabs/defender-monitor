@@ -12,6 +12,8 @@ bool fake_inspection_publish, fake_inspection_malformed;
 uint32_t fake_inspection_revision;
 unsigned fake_inspection_calibration_calls;
 unsigned fake_inspection_ota_calls;
+bool fake_inspection_mutations_allowed = true;
+bool monitor_ota_mutations_allowed(void) { return fake_inspection_mutations_allowed; }
 size_t fake_inspection_calibration_length;
 uint8_t fake_inspection_calibration_input[3072];
 void (*fake_inspection_wait_hook)(void);
@@ -37,7 +39,7 @@ uint32_t monitor_settings_access_revision(void) { return fake_inspection_revisio
 size_t monitor_ota_request(unsigned command, const char *input, size_t length,
                            char *output, size_t capacity, uint32_t access_revision)
 {
-    assert(command <= MONITOR_OTA_CANCEL && access_revision == fake_inspection_revision);
+    assert(command <= MONITOR_OTA_ACTIVATE && access_revision == fake_inspection_revision);
     ++fake_inspection_ota_calls;
     assert(length <= sizeof(fake_inspection_calibration_input));
     if (length) memcpy(fake_inspection_calibration_input, input, length);

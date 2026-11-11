@@ -86,6 +86,7 @@ int main(int argc, char **argv)
         transfer_scenario();
     } else if (strcmp(scenario, "absent_settings_require_explicit_identity") == 0) {
         monitor_settings_init();
+        assert(monitor_settings_boot_ready());
         assert(fake_settings_writes == 0);
         assert(!save(1, 0, wifi));
         assert(fake_settings_writes == 0);
@@ -95,6 +96,7 @@ int main(int argc, char **argv)
     } else if (strcmp(scenario, "initialization_failure_never_erases_or_regenerates") == 0) {
         fake_settings_init_error = ESP_FAIL;
         monitor_settings_init();
+        assert(!monitor_settings_boot_ready());
         assert(monitor_settings_bootstrap() == ESP_FAIL);
         assert(!save(1, 0, wifi));
         assert(fake_settings_writes == 0);
@@ -109,6 +111,7 @@ int main(int argc, char **argv)
         fake_settings_seed("monitor_id", "identity", "v2:unknown");
         fake_settings_seed("monitor_cfg", "wifi", "{\"version\":2,\"revision\":1,\"value\":null}");
         monitor_settings_init();
+        assert(!monitor_settings_boot_ready());
         assert(monitor_settings_bootstrap() != ESP_OK);
         assert(!save(1, 0, wifi));
         assert(fake_settings_writes == 0);

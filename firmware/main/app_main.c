@@ -37,9 +37,10 @@ static void *json_allocate(size_t size)
 static void wifi_task(void *argument)
 {
     (void)argument;
-    (void)monitor_wifi_init();
+    const bool initialized = monitor_wifi_init() == ESP_OK;
     for (;;) {
         monitor_wifi_step();
+        if (initialized) monitor_ota_network_progress();
         monitor_wifi_status_t status;
         monitor_wifi_get_status(&status);
         const char *title = status.state == MONITOR_WIFI_CONNECTED ? "WIFI CONNECTED" :
@@ -90,6 +91,7 @@ static void report_startup(void)
 
 void app_main(void)
 {
+    monitor_ota_boot_begin();
     report_startup();
     /* Install once before any JSON consumer/task. The measured TLS/DMA margin
      * is small; bounded profile/settings JSON belongs in PSRAM, not internal
@@ -124,18 +126,23 @@ void app_main(void)
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
     monitor_settings_init();
     monitor_calibration_init();
-    if (monitor_ota_init() != ESP_OK) ESP_LOGE(TAG, "OTA staging unavailable; local monitoring continues");
+    const esp_err_t ota_error = monitor_ota_init();
+    if (ota_error != ESP_OK) ESP_LOGE(TAG, "OTA unavailable; local monitoring continues");
     monitor_preview_set_network("WIFI FAILED", "NOT STARTED");
-    if (xTaskCreate(wifi_task, "network", 6144, NULL, 2, NULL) != pdPASS) {
+    const bool network_created = xTaskCreate(wifi_task, "network", 6144, NULL, 2, NULL) == pdPASS;
+    if (!network_created) {
         ESP_LOGE(TAG, "Wi-Fi task allocation failed; local monitoring and USB remain available");
     }
     const esp_err_t inspect_error = monitor_inspect_init();
+    esp_err_t network_inspect_error = ESP_ERR_INVALID_STATE;
     if (inspect_error != ESP_OK) {
         ESP_LOGE(TAG, "USB inspection unavailable: %s", esp_err_to_name(inspect_error));
-    } else if (monitor_inspect_network_init() != ESP_OK) {
+    } else if ((network_inspect_error = monitor_inspect_network_init()) != ESP_OK) {
         ESP_LOGE(TAG, "Network inspection unavailable; USB remains usable");
     }
 
+    const bool services_ready = preview_enabled && network_created && ota_error == ESP_OK &&
+                                inspect_error == ESP_OK && network_inspect_error == ESP_OK;
     int64_t previous_report_us = esp_timer_get_time();
     uint64_t previous_frames = 0;
     for (;;) {
@@ -167,6 +174,7 @@ void app_main(void)
                 ESP_LOGW(TAG, "acquisition failed: %s (no fresh frame)", esp_err_to_name(error));
             }
         }
+        monitor_ota_health_step(services_ready);
         const int64_t now_us = esp_timer_get_time();
         if (now_us - previous_report_us >= INT64_C(5000000)) {
             monitor_camera_get_status(&status);

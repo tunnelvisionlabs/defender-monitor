@@ -12,6 +12,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/sha256.h"
@@ -99,7 +100,7 @@ esp_err_t ota_port_facts(uint32_t bootloader_size, ota_facts_t *facts)
 static void worker(void *argument)
 {
     (void)argument;
-    for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); monitor_ota_step(); }
+    for (;;) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200)); monitor_ota_step(); }
 }
 esp_err_t ota_port_start(void)
 {
@@ -188,3 +189,14 @@ esp_err_t ota_port_readback(uint32_t address, size_t offset, uint8_t *bytes, siz
     return esp_partition_read(s_target, offset, bytes, length);
 }
 void ota_port_yield(void) { vTaskDelay(1); }
+esp_err_t ota_port_select(uint32_t address)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition(), *next = esp_ota_get_next_update_partition(NULL);
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    esp_ota_img_states_t state;
+    if (running == NULL || next == NULL || next->address != address || running->address == address ||
+        boot == NULL || boot->address != running->address || esp_ota_get_state_partition(running, &state) != ESP_OK ||
+        state != ESP_OTA_IMG_VALID) return ESP_ERR_INVALID_STATE;
+    return esp_ota_set_boot_partition(next);
+}
+void ota_port_restart(void) { vTaskDelay(pdMS_TO_TICKS(1000)); esp_restart(); }

@@ -63,13 +63,13 @@ bool inspect_http_handle(const inspect_http_request_t *request,
     if (used <= start || body[used - 1] != 0 || !inspect_decode(body + start, used - start - 1, packet) ||
         packet->type != INSPECT_REQUEST || packet->status != 0 || packet->request_id == 0 ||
         !(((packet->operation == INSPECT_INFO || packet->operation == INSPECT_IMAGE) && packet->length == 0) ||
-          (packet->operation >= INSPECT_CAL_STATUS && packet->operation <= INSPECT_OTA_CANCEL)))
+          (packet->operation >= INSPECT_CAL_STATUS && packet->operation <= INSPECT_OTA_ACTIVATE)))
         return error_response(request, 400);
     const uint8_t operation = packet->operation;
     const uint32_t id = packet->request_id;
     if (!request->alive(request->context) || !request->start(request->context, 200, "application/octet-stream")) return false;
     sink_context_t sink = {request, workspace};
-    if (operation >= INSPECT_OTA_STATUS && operation <= INSPECT_OTA_CANCEL) {
+    if (operation >= INSPECT_OTA_STATUS && operation <= INSPECT_OTA_ACTIVATE) {
         const size_t length = monitor_ota_request(operation - INSPECT_OTA_STATUS,
             (const char *)packet->payload, packet->length, (char *)packet->payload,
             INSPECT_PAYLOAD_MAX, access->revision);
@@ -79,6 +79,9 @@ bool inspect_http_handle(const inspect_http_request_t *request,
         memset(workspace, 0, sizeof(*workspace));
         return complete && request->alive(request->context);
     }
+    if (!monitor_ota_mutations_allowed() && operation != INSPECT_INFO && operation != INSPECT_IMAGE &&
+        operation != INSPECT_CAL_STATUS && operation != INSPECT_CAL_SAVED)
+        return http_sink(&sink, INSPECT_RESPONSE, operation, INSPECT_NOT_READY, id, NULL, 0);
     if (!inspect_service_calibration(operation, id, packet->payload, packet->length,
                                       http_sink, &sink, packet->payload, access->revision))
         inspect_service_respond(operation, id, http_sink, &sink, packet->payload);

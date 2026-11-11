@@ -1,5 +1,6 @@
 #include "monitor_ota.h"
 #include "ota_port.h"
+#include "ota_boot_port.h"
 #include "monitor_settings.h"
 #include "cJSON.h"
 #include "ota_fixture.h"
@@ -14,6 +15,8 @@ static uint8_t *image;
 static size_t image_size, read_offset, written;
 static uint32_t running = 0x30000, target = 0x330000, access_revision = 1;
 static unsigned opens, begins, writes, finishes, aborts, locks;
+static unsigned selections, restarts;
+static bool selection_failure;
 static int64_t now = 10000000, delay = 1000;
 static bool safe = true, connected = true, source_failure, short_source, digest_failure;
 static bool finish_failure, readback_failure, changed_selection, change_after_queue;
@@ -48,6 +51,22 @@ esp_err_t ota_port_start(void) { return ESP_OK; }
 void ota_port_wake(void) {}
 bool ota_port_online(void) { return connected; }
 unsigned ota_port_stack_free(void) { return 4096; }
+esp_err_t ota_boot_port_facts(ota_boot_facts_t *facts) { memset(facts, 0, sizeof(*facts)); facts->confirmed = true; return ESP_OK; }
+void ota_boot_port_sample(ota_health_sample_t *sample)
+{
+    *sample = (ota_health_sample_t){.ready = true, .capture = (uint64_t)now, .display = (uint64_t)now,
+                                  .capture_us = now - 1000, .display_us = now - 1000};
+}
+esp_err_t ota_boot_port_confirm(void) { assert(false); return ESP_FAIL; }
+void ota_boot_port_release_watchdog(void) {}
+void ota_boot_port_reject(void) { assert(false); }
+esp_err_t ota_port_select(uint32_t address)
+{
+    assert(address == target && address != running); ++selections;
+    if (selection_failure) return ESP_FAIL;
+    memset(flash + 0x10000, 0x5a, 4096); return ESP_OK;
+}
+void ota_port_restart(void) { ++restarts; }
 esp_err_t ota_port_open(const char *url, const char *cert, const char *name, const char *token, int64_t utc, size_t size)
 {
     ++opens;
@@ -134,7 +153,9 @@ static void load(const char *path)
 }
 static void protected_unchanged(void)
 {
-    assert(memcmp(flash, original, target) == 0);
+    assert(memcmp(flash, original, 0x10000) == 0);
+    if (restarts == 0) assert(memcmp(flash + 0x10000, original + 0x10000, 0x2000) == 0);
+    assert(memcmp(flash + 0x12000, original + 0x12000, target - 0x12000) == 0);
     assert(memcmp(flash + target + OTA_MAX_IMAGE, original + target + OTA_MAX_IMAGE,
                   sizeof(flash) - target - OTA_MAX_IMAGE) == 0);
 }
@@ -144,6 +165,14 @@ int main(int argc, char **argv)
     load(OTA_TEST_IMAGE);
     memset(flash, 0xa5, sizeof(flash)); memcpy(original, flash, sizeof(flash));
     request = cJSON_Parse(OTA_TEST_REQUEST); assert(request); assert(monitor_ota_init() == ESP_OK);
+    monitor_ota_boot_begin();
+    if (strcmp(scenario, "pending_startup_cannot_start_staging") == 0) {
+        cJSON *result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
+        assert(begins == 0 && selections == 0); cJSON_Delete(request); free(image); return 0;
+    }
+    monitor_ota_step(); monitor_ota_network_progress(); monitor_ota_inspection_progress(true); monitor_ota_health_step(true);
+    now += 2100000; monitor_ota_step(); monitor_ota_network_progress(); monitor_ota_inspection_progress(true); monitor_ota_health_step(true);
+    assert(monitor_ota_mutations_allowed());
     if (strcmp(scenario, "unconfirmed_running_image_cannot_overwrite_fallback") == 0) {
         safe = false; cJSON *result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
         assert(opens == 0 && begins == 0); expect_state("idle");
@@ -225,7 +254,8 @@ int main(int argc, char **argv)
                              strcmp(scenario, "alternate_running_slot_preserves_confirmed_image") == 0 ||
                              strcmp(scenario, "new_pairing_invalidates_completed_stage") == 0 ||
                              strcmp(scenario, "cancelling_completed_stage_removes_readiness") == 0 ||
-                             strcmp(scenario, "duplicate_and_overlapping_requests_do_not_restart_transfer") == 0;
+                             strcmp(scenario, "duplicate_and_overlapping_requests_do_not_restart_transfer") == 0 ||
+                             strncmp(scenario, "activation_", 11) == 0;
         if (success) {
             expect_state("staged"); assert(begins == 1 && finishes == 1 && aborts == 0);
             assert(memcmp(flash + target, image, image_size) == 0);
@@ -236,6 +266,33 @@ int main(int argc, char **argv)
             now += 2000000; assert(!monitor_ota_display(title, detail)); expect_state("staged");
             if (strcmp(scenario, "new_pairing_invalidates_completed_stage") == 0) { ++access_revision; expect_state("failed"); }
             if (strcmp(scenario, "cancelling_completed_stage_removes_readiness") == 0) { cancel(); expect_state("cancelled"); }
+            if (strncmp(scenario, "activation_", 11) == 0) {
+                cJSON *status = command(MONITOR_OTA_STATUS, NULL), *value = cJSON_CreateObject();
+                const char *names[] = {"logical_id", "boot_id", "request_id", "candidate_elf_sha256"};
+                for (unsigned i = 0; i < 4; ++i) cJSON_AddStringToObject(value, names[i], cJSON_GetObjectItem(status, names[i])->valuestring);
+                cJSON_AddNumberToObject(value, "expected_generation", cJSON_GetObjectItem(status, "generation")->valuedouble);
+                const bool wrong = strstr(scenario, "wrong_candidate") != NULL;
+                if (wrong) cJSON_SetValuestring(cJSON_GetObjectItem(value, "candidate_elf_sha256"), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+                cJSON *result = command(MONITOR_OTA_ACTIVATE, value); assert(accepted(result) != wrong); cJSON_Delete(result);
+                if (strstr(scenario, "corrupt_readback")) readback_failure = true;
+                if (strstr(scenario, "changed_selection")) changed_selection = true;
+                if (strstr(scenario, "revoked_pairing")) ++access_revision;
+                if (strstr(scenario, "native_selection_failure")) selection_failure = true;
+                if (strstr(scenario, "wifi_loss")) connected = false;
+                if (strstr(scenario, "blocks_overlapping")) {
+                    result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
+                    result = command(MONITOR_OTA_CANCEL, value); assert(!accepted(result)); cJSON_Delete(result);
+                    result = command(MONITOR_OTA_ACTIVATE, value); assert(!accepted(result)); cJSON_Delete(result);
+                    assert(!monitor_ota_mutations_allowed());
+                }
+                monitor_ota_step();
+                const bool failure = wrong || readback_failure || changed_selection || selection_failure || access_revision != 1;
+                assert(restarts == (failure ? 0U : 1U));
+                assert(selections == ((!failure || selection_failure) ? 1U : 0U));
+                expect_state(wrong ? "staged" : failure ? "failed" : "restarting");
+                assert(begins == 1 && finishes == 1); /* Activation never rewrites the image. */
+                cJSON_Delete(status); cJSON_Delete(value);
+            }
         } else {
             expect_state(strstr(scenario, "cancellation") ? "cancelled" : "failed");
             if (source_failure || strstr(scenario, "queued_") || strstr(scenario, "tls_")) assert(begins == 0);

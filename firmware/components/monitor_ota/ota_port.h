@@ -10,7 +10,8 @@
 
 /* Native SDK boundaries, synchronous on the OTA worker except identity/facts.
  * Never retain caller buffers after return. start/open/begin pair with cleanup;
- * finish consumes the writer even on failure. No operation selects a boot slot.
+ * finish consumes the writer even on failure. select alone changes the native
+ * boot selection after staging/readback validation; it never writes app bytes.
  */
 typedef struct {
     uint32_t running, target, target_size;
@@ -33,5 +34,8 @@ esp_err_t ota_port_finish(void);
 void ota_port_abort(void);
 esp_err_t ota_port_readback(uint32_t address, size_t offset, uint8_t *bytes, size_t length);
 void ota_port_yield(void);
+esp_err_t ota_port_select(uint32_t address);
+/* One-second response grace, then reboot unconditionally; no peer ACK needed. */
+void ota_port_restart(void);
 /* One worker call consumes at most one accepted queued request. */
 void monitor_ota_step(void);

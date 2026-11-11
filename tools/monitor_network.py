@@ -114,7 +114,7 @@ class Connection:
                     packet.status != 0 or
                     not ((packet.operation in (usb.INFO, usb.IMAGE) and not packet.payload) or
                          (usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED and len(packet.payload) <= usb.CAL_JSON_MAX) or
-                         (usb.OTA_STATUS <= packet.operation <= usb.OTA_CANCEL and len(packet.payload) <= usb.MAX_PAYLOAD))):
+                         (usb.OTA_STATUS <= packet.operation <= usb.OTA_ACTIVATE and len(packet.payload) <= usb.MAX_PAYLOAD))):
                 raise usb.InspectionError("Wi-Fi endpoint supports bounded inspection/calibration/OTA requests only")
             self.deadline = self.clock() + 20
             self.received = 0

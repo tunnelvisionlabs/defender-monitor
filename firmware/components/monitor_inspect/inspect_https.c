@@ -1,6 +1,7 @@
 #include "inspect_https.h"
 #include "inspect_http.h"
 #include "monitor_wifi.h"
+#include "monitor_ota.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -137,6 +138,7 @@ static void https_task(void *argument)
         const bool paired = access_error == ESP_OK && s_pending->error == ESP_OK && s_pending->revision != 0;
         const bool connected = wifi.state == MONITOR_WIFI_CONNECTED;
         if (server != NULL && (!connected || !paired || s_pending->revision != s_access->revision)) {
+            monitor_ota_inspection_progress(false);
             set_state("reconfiguring", ESP_OK, 0);
             portENTER_CRITICAL(&s_lock); const int fd = s_session_fd; portEXIT_CRITICAL(&s_lock);
             if (fd >= 0) (void)shutdown(fd, SHUT_RDWR);
@@ -171,6 +173,7 @@ static void https_task(void *argument)
                 config.prvtkey_len = strlen(s_access->private_key) + 1;
                 config.user_cb = session_event;
                 set_state("starting", ESP_OK, s_access->revision);
+                monitor_ota_inspection_progress(false);
                 esp_err_t error = httpd_ssl_start(&server, &config);
                 if (error == ESP_OK) {
                     const httpd_uri_t uri = {.uri = INSPECT_HTTP_PATH, .method = HTTP_POST, .handler = handle_request};
@@ -192,6 +195,9 @@ static void https_task(void *argument)
         const bool active = s_handler_active;
         portEXIT_CRITICAL(&s_lock);
         if (fd >= 0 && age >= (active ? INT64_C(20000000) : INT64_C(3000000))) (void)shutdown(fd, SHUT_RDWR);
+        /* Offline/unpaired is an explicit usable local state. A connected,
+         * paired listener that cannot start must not confirm a new candidate. */
+        monitor_ota_inspection_progress(server != NULL || !connected || !paired);
         vTaskDelay(pdMS_TO_TICKS(250));
     }
 }

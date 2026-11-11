@@ -116,6 +116,16 @@ size_t monitor_calibration_summary(char *output, size_t capacity)
     return count >= 0 && (size_t)count < capacity ? (size_t)count : 0;
 }
 
+bool monitor_calibration_boot_ready(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool ready = s_state.initialized && !s_state.awaiting_frame && s_job.state == IDLE &&
+        (s_state.camera_error == ESP_OK || s_state.camera_error == ESP_ERR_NOT_SUPPORTED) &&
+        (s_state.storage_error == ESP_OK || s_state.storage_error == ESP_ERR_NVS_NOT_FOUND ||
+         s_state.storage_error == ESP_ERR_INVALID_RESPONSE);
+    portEXIT_CRITICAL(&s_lock); return ready;
+}
+
 static void current_camera(calibration_state_t *state)
 {
     monitor_camera_status_t camera;

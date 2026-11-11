@@ -190,7 +190,7 @@ def stage(device, root, address, private_root, port=0, clock=time.monotonic, sle
           source_factory=ImageSource, progress=None):
     candidate, image = candidate_image(root)
     info = device.inspect()
-    for field in ("hardware_profile", "layout_id", "storage_abi", "rollback_bootloader"):
+    for field in ("hardware_profile", "layout_id", "storage_abi", "rollback_bootloader", "boot_health"):
         if info["contract"].get(field) != candidate["contract"].get(field):
             raise usb.PeerMismatch("Candidate is incompatible with the running monitor")
     status = device.ota(usb.OTA_STATUS)
@@ -199,7 +199,7 @@ def stage(device, root, address, private_root, port=0, clock=time.monotonic, sle
     if progress is not None:
         progress(dict(state="selected", profile=info["contract"]["hardware_profile"],
                       current_elf_sha256=status["current_elf_sha256"], candidate_elf_sha256=candidate["elf_sha256"]))
-    if status["state"] in ("queued", "connecting", "downloading", "verifying", "cancelling"):
+    if status["state"] in ("queued", "connecting", "downloading", "verifying", "cancelling", "activating", "restarting"):
         raise usb.InspectionError("Another staging request is active; inspect or explicitly cancel it first")
     request_id = secrets.token_hex(16)
     with source_factory(image, address, request_id, private_root, port) as source:

@@ -230,10 +230,13 @@ int main(int argc, char **argv)
         fake_calibration_commit_error = ESP_OK; result = perform(MONITOR_CAL_SAVE);
         assert(!flag(result, "accepted") && fake_calibration_writes == 1); cJSON_Delete(result);
     } else if (strcmp(scenario, "saved_profile_waits_for_current_frame_after_boot") == 0) {
+        assert(!monitor_calibration_boot_ready());
         result = status(); assert(integer(result, "saved_revision") == 7 && !flag(result, "applied")); cJSON_Delete(result);
         fake_calibration_pump(4); result = status(); assert(flag(result, "applied") && fake_calibration_writes == 0); cJSON_Delete(result);
+        assert(monitor_calibration_boot_ready());
     } else if (strcmp(scenario, "corrupt_saved_data_cannot_be_silently_replaced") == 0 ||
                strcmp(scenario, "storage_initialization_error_does_not_block_volatile_calibration") == 0) {
+        assert(monitor_calibration_boot_ready() == (scenario[0] == 'c'));
         apply(); make_request("expected_saved_revision", "0"); result = perform(MONITOR_CAL_SAVE);
         assert(!flag(result, "accepted") && fake_calibration_writes == 0); cJSON_Delete(result);
         if (scenario[0] == 'c') assert(strcmp(fake_calibration_stored(), "{broken}") == 0);
@@ -244,6 +247,7 @@ int main(int argc, char **argv)
     } else if (strcmp(scenario, "another_caller_cannot_steal_a_completed_reply") == 0) {
         fake_calibration_after_step = conflicting_caller; apply();
     } else if (strcmp(scenario, "incompatible_saved_image_context_is_not_applied") == 0) {
+        assert(monitor_calibration_boot_ready());
         result = status(); assert(!flag(result, "applied") && integer(result, "saved_revision") == 7);
         assert(fake_sdk.control_calls == 0 && fake_calibration_writes == 0);
         assert(strcmp(cJSON_GetObjectItemCaseSensitive(result, "state")->valuestring, "incompatible") == 0);

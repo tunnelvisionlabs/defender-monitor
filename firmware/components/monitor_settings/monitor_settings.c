@@ -317,6 +317,15 @@ esp_err_t monitor_settings_bootstrap(void)
     return error;
 }
 
+bool monitor_settings_boot_ready(void)
+{
+    if (!s_initialized || s_access_mutex == NULL || s_cfg_error != ESP_OK ||
+        (s_id_error != ESP_OK && s_id_error != ESP_ERR_NVS_NOT_FOUND)) return false;
+    for (unsigned i = 0; i < 3; ++i)
+        if (s_errors[i] != ESP_OK && s_errors[i] != ESP_ERR_NVS_NOT_FOUND) return false;
+    return true;
+}
+
 static int revision(unsigned index)
 {
     return s_records[index] == NULL ? 0 : cJSON_GetObjectItemCaseSensitive(s_records[index], "revision")->valueint;

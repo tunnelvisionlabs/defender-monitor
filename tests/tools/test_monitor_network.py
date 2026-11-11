@@ -57,8 +57,8 @@ class Peer:
                     if peer.calibration is not None:
                         info["calibration"] = dict(state="uncalibrated", revision=0)
                     if peer.ota is not None:
-                        info.update(peer.ota.info)
-                        info["ota"] = dict(protocol=1, staging=True, activation=False)
+                        info.update(peer.ota.inspect_info() if hasattr(peer.ota, "inspect_info") else peer.ota.info)
+                        info["ota"] = dict(protocol=1, staging=True, activation=peer.ota.state["activation_supported"])
                     if peer.behavior == "wrong_identity": info["logical_id"] = "22" * 16
                     if peer.behavior == "wrong_profile": info["contract"]["hardware_profile"] = "fictional-other-profile"
                     body = usb.encode(usb.Packet(usb.RESPONSE, usb.INFO, 0, packet.request_id, json.dumps(info).encode()))
@@ -68,7 +68,7 @@ class Peer:
                         self.close_connection = True
                         return
                     body = usb.encode(usb.Packet(usb.RESPONSE, packet.operation, 0, packet.request_id, json.dumps(reply).encode()))
-                elif usb.OTA_STATUS <= packet.operation <= usb.OTA_CANCEL and peer.ota is not None:
+                elif usb.OTA_STATUS <= packet.operation <= usb.OTA_ACTIVATE and peer.ota is not None:
                     reply = peer.ota.handle(packet.operation, packet.payload)
                     if reply is None:
                         self.close_connection = True
@@ -101,7 +101,7 @@ class Peer:
             def assert_request(self, packet):
                 assert self.path == network.PATH and packet.kind == usb.REQUEST
                 assert (packet.payload == b"" or (peer.calibration is not None and usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED) or
-                        (peer.ota is not None and usb.OTA_STATUS <= packet.operation <= usb.OTA_CANCEL))
+                        (peer.ota is not None and usb.OTA_STATUS <= packet.operation <= usb.OTA_ACTIVATE))
                 assert self.headers["Content-Type"] == "application/octet-stream"
                 assert self.headers["Host"] == owner["server_name"]
 

@@ -63,6 +63,13 @@ size_t monitor_calibration_request_guarded(monitor_calibration_command_t command
  * Returns JSON for diagnostics, zero on insufficient output capacity. */
 size_t monitor_calibration_summary(char *output, size_t capacity);
 
+/** Thread-safe startup snapshot, no I/O or mutation. Saved compatible profiles
+ * must have settled on a current frame. Absent, malformed, or incompatible
+ * profiles may pass only as the existing explicit uncalibrated/error state;
+ * their records remain untouched. Allocation and storage-open failures fail.
+ */
+bool monitor_calibration_boot_ready(void);
+
 /* Bounded pure schema validation/encoding, shared with persistent readback.
  * Fixed 320x240 native RGB565; geometry tag is an explicit owner assertion,
  * not automatic detection of the physical mount or calibrated optical fit.

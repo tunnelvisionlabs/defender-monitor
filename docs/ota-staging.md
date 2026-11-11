@@ -3,8 +3,9 @@
 `stage_firmware.py` sends an owner-selected application to the monitor's
 inactive OTA slot. The running image, boot selection, calibration, connection
 settings, pairing, and identity remain unchanged. The firmware verifies the
-transfer and flash readback before reporting `staged`. Activation, restart,
-boot-health confirmation, and rollback are not implemented by this step.
+transfer and flash readback before reporting `staged`.
+[Activation, local health, and rollback](ota-updates.md) are separate explicit
+operations; staging alone never restarts the monitor.
 
 The implementation compiles and has automated coverage with fictional peers.
 Physical staging and resource/response measurements on the actual assembly are
@@ -99,13 +100,13 @@ contract must all agree before readiness. Only application bytes are written.
 ## Bounds and status contract
 
 HTTPS uses the existing `/api/v1/inspect` framing: operations 15 (status), 16
-(stage), and 17 (cancel). USB does not expose these mutation operations. Bodies
-are bounded to 3,072 bytes, with bounded JSON nesting/nodes and exact field
-sets. Stage/cancel bind logical identity, boot ID, and the last observed
-generation. An identical repeated stage request returns its existing state;
-reusing its ID with changed input or replaying an earlier generation cannot
-start another write. Pairing revocation aborts outstanding work between native
-calls.
+(stage), 17 (cancel), and 18 ([activate](ota-updates.md)). USB does not expose
+these OTA operations. Bodies are bounded to 3,072 bytes, with bounded JSON
+nesting/nodes and exact field sets. Stage/cancel bind logical identity, boot ID,
+and the last observed generation. An identical repeated stage request returns
+its existing state; reusing its ID with changed input or replaying an earlier
+generation cannot start another write. Pairing revocation aborts outstanding
+work between native calls.
 
 There is one worker, one queued/active stage, a 4 KiB transfer buffer, and a
 6,144-byte worker stack target. The application limit is 3 MiB per slot; source

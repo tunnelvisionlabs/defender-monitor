@@ -267,6 +267,11 @@ def create_bundle(build_directory, output):
     sources["otadata"] = (by_name["otadata"]["offset"], files[by_name["otadata"]["offset"]])
     require(dict(sources.values()) == files, "Unexpected or inconsistent SDK flash images")
     build = image_info(contained(build_directory, sources["app"][1]), application=True)
+    if build["contract"].get("boot_health") == 1:
+        require(config.get("BOOTLOADER_WDT_DISABLE_IN_USER_CODE") is True and
+                boot_config.get("BOOTLOADER_WDT_ENABLE") is True and
+                config.get("BOOTLOADER_WDT_TIME_MS") == boot_config.get("BOOTLOADER_WDT_TIME_MS") == 60000,
+                "Startup health requires the retained 60-second boot watchdog")
     require(description["project_name"] == build["project"] and
             description["project_version"] == build["version"], "Build output identity mismatch")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -301,6 +306,7 @@ def create_bundle(build_directory, output):
         shutil.copyfile(Path(__file__).with_name("setup_monitor.py"), root / "setup_monitor.py")
         shutil.copyfile(Path(__file__).with_name("calibrate_monitor.py"), root / "calibrate_monitor.py")
         shutil.copyfile(Path(__file__).with_name("stage_firmware.py"), root / "stage_firmware.py")
+        shutil.copyfile(Path(__file__).with_name("update_firmware.py"), root / "update_firmware.py")
         shutil.copyfile(Path(__file__).with_name("requirements.txt"), root / "requirements.txt")
         (root / "README.txt").write_text(
             "USB AND OTA FIRMWARE BUNDLE. Confirm the actual board/profile and port.\n"
@@ -318,6 +324,7 @@ def create_bundle(build_directory, output):
             "Offline Wi-Fi/access setup: python setup_monitor.py --help\n"
             "Paired Wi-Fi calibration: python calibrate_monitor.py --help\n"
             "Authenticated OTA staging: python stage_firmware.py --help\n"
+            "OTA activation and read-only recovery checks: python update_firmware.py --help\n"
             "Keep settings and owner trust files in an explicit private local directory.\n"
             "OTA contains only the application; staging does not activate or restart it.\n"
             "Checksums establish integrity, not publisher trust. Use a trusted artifact source.\n",

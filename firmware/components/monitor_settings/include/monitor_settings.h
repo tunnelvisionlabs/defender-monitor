@@ -72,3 +72,10 @@ esp_err_t monitor_settings_get_access(monitor_inspection_access_t *output);
  */
 uint32_t monitor_settings_access_revision(void);
 void monitor_settings_get_identity(char output[33]);
+
+/** Startup owner only, before settings mutations are admitted. True when all
+ * protected records loaded successfully or are explicitly absent for setup.
+ * No I/O, repair, identity creation, or credential copy. Corrupt/incompatible
+ * records and allocation/storage errors cannot pass startup health.
+ */
+bool monitor_settings_boot_ready(void);

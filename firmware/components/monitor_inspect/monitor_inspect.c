@@ -1,4 +1,5 @@
 #include "monitor_inspect.h"
+#include "monitor_ota.h"
 #include "inspect_protocol.h"
 #include "settings_transfer.h"
 #include "inspect_service.h"
@@ -87,6 +88,12 @@ static void handle_request(void)
         s_rx_packet.status != 0) {
         send_packet(INSPECT_RESPONSE, s_rx_packet.operation, INSPECT_BAD_REQUEST,
                     s_rx_packet.request_id, NULL, 0);
+    } else if (!monitor_ota_mutations_allowed() &&
+               s_rx_packet.operation != INSPECT_INFO && s_rx_packet.operation != INSPECT_IMAGE &&
+               s_rx_packet.operation != INSPECT_SETTINGS && s_rx_packet.operation != INSPECT_CAL_STATUS &&
+               s_rx_packet.operation != INSPECT_CAL_SAVED) {
+        settings_transfer_clear(s_upload);
+        send_packet(INSPECT_RESPONSE, s_rx_packet.operation, INSPECT_NOT_READY, s_rx_packet.request_id, NULL, 0);
     } else if (s_rx_packet.operation == INSPECT_INFO && s_rx_packet.length == 0) {
         inspect_service_respond(INSPECT_INFO, s_rx_packet.request_id, usb_sink, NULL, s_tx_packet.payload);
     } else if (s_rx_packet.operation == INSPECT_IMAGE && s_rx_packet.length == 0) {

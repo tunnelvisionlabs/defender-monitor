@@ -48,7 +48,7 @@ No MQTT publisher or recognition component exists.
 | `monitor_settings`    | Independent identity, connection, and inspection-access records          |
 | `monitor_wifi`        | Native station lifecycle from confirmed saved settings                   |
 | `monitor_build`       | Exact build identity and storage/hardware compatibility contract         |
-| `monitor_ota`         | Authenticated inactive-slot staging, verification, and cancellation      |
+| `monitor_ota`         | Authenticated staging, activation, local startup health, and rollback    |
 
 Keep application composition in `firmware/main/`. Introduce focused ESP-IDF
 components under `firmware/components/` when the first implementation needs
@@ -82,5 +82,9 @@ artifact and inspection contracts to validate writes and confirm local startup.
 
 [OTA staging](ota-staging.md) reuses paired HTTPS commands to authorize a
 temporary Windows image source. A separate worker uses native HTTPS/OTA APIs to
-write and verify the inactive application slot. It does not select boot images
-or change settings; staging state and source trust last for that boot/session.
+write and verify the inactive application slot. [Activation](ota-updates.md)
+rechecks the stage, selects it through native ESP-IDF metadata, and restarts.
+Local capture/display and owner progress confirm the candidate independently of
+network connectivity; a retained boot watchdog bounds hung startup. No protected
+settings are migrated. Staging state and source trust last for that
+boot/session.

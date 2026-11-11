@@ -1,5 +1,6 @@
 #include "monitor_ota.h"
 #include "ota_port.h"
+#include "ota_boot_port.h"
 #include "monitor_build.h"
 #include "monitor_settings.h"
 #include <inttypes.h>
@@ -29,7 +30,14 @@ static workspace_t *s_work;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static const char *s_state = "unavailable", *s_error = "not_initialized";
 static uint32_t s_generation, s_received;
-static bool s_busy, s_cancel;
+static bool s_busy, s_cancel, s_activating;
+
+bool monitor_ota_mutations_allowed(void)
+{
+    if (!ota_boot_ready()) return false;
+    portENTER_CRITICAL(&s_lock); const bool allowed = !s_activating; portEXIT_CRITICAL(&s_lock);
+    return allowed;
+}
 
 static bool hex(const char *text, size_t length)
 {
@@ -99,11 +107,11 @@ static bool url_valid(const char *url)
 }
 static bool compatible(const cJSON *candidate)
 {
-    static const char *const names[] = {"version", "hardware_profile", "layout_id", "storage_abi", "rollback_bootloader"};
-    if (!keys(candidate, names, 5) || !cJSON_IsTrue(item(candidate, "rollback_bootloader"))) return false;
+    static const char *const names[] = {"version", "hardware_profile", "layout_id", "storage_abi", "rollback_bootloader", "boot_health"};
+    if (!keys(candidate, names, 6) || !cJSON_IsTrue(item(candidate, "rollback_bootloader"))) return false;
     cJSON *current = parse(monitor_build_contract(), strlen(monitor_build_contract()));
     bool valid = current != NULL;
-    for (unsigned i = 1; valid && i < 5; ++i)
+    for (unsigned i = 1; valid && i < 6; ++i)
         valid = cJSON_Compare(item(current, names[i]), item(candidate, names[i]), true);
     cJSON_Delete(current); return valid;
 }
@@ -152,45 +160,56 @@ static size_t reply(char *output, size_t capacity, bool accepted, const char *re
 {
     char logical[33], boot[33], elf[65]; ota_port_identity(logical, boot, elf);
     const unsigned stack_free = ota_port_stack_free();
+    ota_boot_status_t boot_status; ota_boot_snapshot(&boot_status);
     portENTER_CRITICAL(&s_lock);
     refresh_owner();
     const int length = snprintf(output, capacity,
         "{\"protocol\":1,\"accepted\":%s,\"reason\":\"%s\",\"logical_id\":\"%s\",\"boot_id\":\"%s\","
         "\"generation\":%" PRIu32 ",\"state\":\"%s\",\"error\":\"%s\",\"request_id\":\"%s\","
         "\"current_elf_sha256\":\"%s\",\"candidate_elf_sha256\":\"%s\",\"received\":%" PRIu32 ","
-        "\"size\":%" PRIu32 ",\"target_offset\":%" PRIu32 ",\"worker_stack_free_bytes\":%u,\"activation_supported\":false}",
+        "\"size\":%" PRIu32 ",\"target_offset\":%" PRIu32 ",\"worker_stack_free_bytes\":%u,\"activation_supported\":true,"
+        "\"boot_state\":\"%s\",\"health_reason\":\"%s\",\"healthy\":%s,\"failed_elf_sha256\":\"%s\"}",
         accepted ? "true" : "false", reason, logical, boot, s_generation, s_state, s_error,
         s_work ? s_work->stage.id : "", elf, s_work ? s_work->stage.elf : "", s_received,
-        s_work ? s_work->stage.size : 0, s_work ? s_work->stage.facts.target : 0, stack_free);
+        s_work ? s_work->stage.size : 0, s_work ? s_work->stage.facts.target : 0, stack_free,
+        boot_status.state, boot_status.reason, boot_status.healthy ? "true" : "false", boot_status.failed_elf);
     portEXIT_CRITICAL(&s_lock);
     return length > 0 && (size_t)length < capacity ? (size_t)length : 0;
 }
 size_t monitor_ota_request(unsigned command, const char *input, size_t length,
                            char *output, size_t capacity, uint32_t revision)
 {
-    if (output == NULL || capacity < 1024) return 0;
+    if (output == NULL || capacity < 1536) return 0;
     if (revision == 0 || revision != monitor_settings_access_revision()) return reply(output, capacity, false, "pairing_changed");
     if (command == MONITOR_OTA_STATUS && length == 0) return reply(output, capacity, true, "status");
+    if (!monitor_ota_mutations_allowed()) return reply(output, capacity, false, "startup_or_activation_pending");
     if (s_work == NULL) return reply(output, capacity, false, "unavailable");
     cJSON *root = parse(input, length);
     if (root == NULL) return reply(output, capacity, false, "invalid_request");
-    if (command == MONITOR_OTA_CANCEL) {
-        static const char *const names[] = {"logical_id", "boot_id", "expected_generation", "request_id"};
+    if (command == MONITOR_OTA_CANCEL || command == MONITOR_OTA_ACTIVATE) {
+        static const char *const names[] = {"logical_id", "boot_id", "expected_generation", "request_id", "candidate_elf_sha256"};
         char logical[33], boot[33], elf[65]; ota_port_identity(logical, boot, elf);
         uint32_t generation = 0;
         const cJSON *id = item(root, "request_id"), *identity = item(root, "logical_id"), *session = item(root, "boot_id");
-        bool valid = keys(root, names, 4) && cJSON_IsString(id) && cJSON_IsString(identity) && cJSON_IsString(session) &&
+        const bool activate = command == MONITOR_OTA_ACTIVATE;
+        const cJSON *candidate = item(root, "candidate_elf_sha256");
+        bool valid = keys(root, names, activate ? 5 : 4) && cJSON_IsString(id) && cJSON_IsString(identity) && cJSON_IsString(session) &&
                      strcmp(identity->valuestring, logical) == 0 && strcmp(session->valuestring, boot) == 0 &&
                      number(root, "expected_generation", UINT32_MAX - 1, &generation);
         portENTER_CRITICAL(&s_lock);
         valid = valid && generation == s_generation && strcmp(id->valuestring, s_work->stage.id) == 0;
+        if (activate) valid = valid && !s_busy && strcmp(s_state, "staged") == 0 &&
+            s_work->stage.access_revision == revision && cJSON_IsString(candidate) &&
+            strcmp(candidate->valuestring, s_work->stage.elf) == 0;
         if (valid) {
-            ++s_generation; s_cancel = true;
-            s_state = s_busy ? "cancelling" : "cancelled"; s_error = "cancelled";
+            ++s_generation;
+            if (activate) { s_activating = true; s_busy = true; s_state = "activating"; s_error = "none"; }
+            else { s_cancel = true; s_state = s_busy ? "cancelling" : "cancelled"; s_error = "cancelled"; }
         }
         portEXIT_CRITICAL(&s_lock);
         cJSON_Delete(root);
-        return reply(output, capacity, valid, valid ? "cancel_requested" : "stale_request");
+        if (valid && activate) ota_port_wake();
+        return reply(output, capacity, valid, valid ? activate ? "activation_queued" : "cancel_requested" : "stale_request");
     }
     stage_t *next = heap_caps_calloc(1, sizeof(*next), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     bool valid = command == MONITOR_OTA_STAGE && next != NULL && stage_parse(root, next);
@@ -239,7 +258,7 @@ size_t monitor_ota_request(unsigned command, const char *input, size_t length,
 static bool alive(int64_t deadline)
 {
     portENTER_CRITICAL(&s_lock); const bool cancel = s_cancel; portEXIT_CRITICAL(&s_lock);
-    return !cancel && esp_timer_get_time() < deadline && ota_port_online() &&
+    return !cancel && esp_timer_get_time() < deadline && (s_activating || ota_port_online()) &&
            s_work->stage.access_revision == monitor_settings_access_revision();
 }
 static bool digest_matches(const uint8_t digest[32], const char *expected)
@@ -305,9 +324,29 @@ static bool verify_readback(int64_t deadline)
 }
 void monitor_ota_step(void)
 {
+    monitor_ota_worker_progress();
     portENTER_CRITICAL(&s_lock);
+    const bool activate = s_busy && s_activating && strcmp(s_state, "activating") == 0;
     const bool queued = s_busy && (strcmp(s_state, "queued") == 0 || strcmp(s_state, "cancelling") == 0);
     portEXIT_CRITICAL(&s_lock);
+    if (activate) {
+        const int64_t deadline = esp_timer_get_time() + OTA_DEADLINE_US;
+        ota_facts_t facts;
+        const stage_t *stage = &s_work->stage;
+        bool ok = alive(deadline) && ota_boot_ready() &&
+            ota_port_facts(stage->bootloader_size, &facts) == ESP_OK && same_facts(&facts, &stage->facts) &&
+            ota_port_readback(stage->facts.target, 0, s_work->bytes, 288) == ESP_OK && description_matches(s_work->bytes) &&
+            verify_readback(deadline) && alive(deadline) &&
+            ota_port_facts(stage->bootloader_size, &facts) == ESP_OK && same_facts(&facts, &stage->facts);
+        if (ok) ok = ota_port_select(stage->facts.target) == ESP_OK;
+        if (ok) { state("restarting", "none"); ota_port_restart(); }
+        else {
+            portENTER_CRITICAL(&s_lock);
+            s_state = "failed"; s_error = "activation_verification_or_selection"; s_busy = false; s_activating = false;
+            portEXIT_CRITICAL(&s_lock);
+        }
+        return;
+    }
     if (!queued) return;
     const int64_t deadline = esp_timer_get_time() + OTA_DEADLINE_US;
     stage_t *stage = &s_work->stage;
@@ -385,19 +424,28 @@ esp_err_t monitor_ota_init(void)
 bool monitor_ota_display(char title[25], char detail[25])
 {
     char logical[33], boot[33], elf[65]; ota_port_identity(logical, boot, elf);
+    ota_boot_status_t boot_status; ota_boot_snapshot(&boot_status);
     portENTER_CRITICAL(&s_lock);
     refresh_owner();
-    const bool show = s_work != NULL && strcmp(s_state, "idle") != 0 &&
-                      (esp_timer_get_time() / INT64_C(2000000)) % 2 == 0;
+    const bool boot_page = strcmp(s_state, "idle") == 0 || s_work == NULL;
+    const bool show = (esp_timer_get_time() / INT64_C(2000000)) % 2 == 0;
     if (show) {
-        snprintf(title, 25, "OTA %.18s", s_state);
-        for (char *p = title; *p; ++p) if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
-        if (strcmp(s_state, "failed") == 0) {
+        snprintf(title, 25, "OTA %.18s", boot_page ? boot_status.state : s_state);
+        for (char *p = title; *p; ++p) {
+            if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
+            else if (*p == '_') *p = ' ';
+        }
+        if (boot_page) {
+            snprintf(detail, 25, "%.6s %.16s", elf, boot_status.healthy ? "LOCAL HEALTH OK" : boot_status.reason);
+        } else if (strcmp(s_state, "failed") == 0) {
             snprintf(detail, 25, "%.24s", s_error);
             for (char *p = detail; *p; ++p) if (*p == '_') *p = ' ';
         } else snprintf(detail, 25, "%u%% %.6s>%.6s",
             s_work->stage.size ? (unsigned)(100ULL * s_received / s_work->stage.size) : 0, elf, s_work->stage.elf);
-        for (char *p = detail; *p; ++p) if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
+        for (char *p = detail; *p; ++p) {
+            if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
+            else if (*p == '_') *p = ' ';
+        }
     }
     portEXIT_CRITICAL(&s_lock); return show;
 }

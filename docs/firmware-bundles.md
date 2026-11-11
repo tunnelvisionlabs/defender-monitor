@@ -112,9 +112,12 @@ application bytes may occupy the newly reserved regions; raw installation does
 not initialize them. See the installer and recovery guides for supported write
 plans and the limits of compatibility checks without a responding application.
 
-The build enables SDK application rollback support, but activation and health
-confirmation are not implemented. A signed image/Secure Boot trust chain is not
-configured; checksums alone authenticate neither firmware nor its publisher.
+The build enables SDK application rollback and a retained startup watchdog.
+[OTA activation](ota-updates.md) confirms local health before accepting a
+candidate. The `boot_health: 1` contract requires this startup protocol, in
+addition to unchanged hardware/layout/storage ABI and exact bootloader bytes. A
+signed image/Secure Boot trust chain is not configured; checksums alone
+authenticate neither firmware nor its publisher.
 
 ## Initial validation
 

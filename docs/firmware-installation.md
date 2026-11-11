@@ -53,7 +53,8 @@ currently running application slot, including when it is `ota_1`. The inactive
 slot, bootloader, partition table, OTA selection, and all saved-data regions
 remain untouched. Sector-rounded erase ranges are checked before writing. An
 in-place USB application update can require manual rescue if interrupted; the
-inactive-slot resilience and automatic rollback of OTA belong to OTA work.
+inactive-slot resilience and automatic rollback are provided by the
+[OTA workflow](ota-updates.md), whose physical acceptance is separate.
 
 Before update, inspection captures the SDK-selected boot partition, running
 image state, and a consistent OTA-data digest. ROM inspection verifies the same

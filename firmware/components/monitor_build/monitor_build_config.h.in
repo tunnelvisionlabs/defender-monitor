@@ -1,2 +1,2 @@
 #pragma once
-#define MONITOR_BUILD_JSON "{\"version\":\"@MONITOR_version@\",\"hardware_profile\":\"@MONITOR_hardware_profile@\",\"layout_id\":\"@MONITOR_layout_id@\",\"storage_abi\":@MONITOR_storage_abi@,\"rollback_bootloader\":true}"
+#define MONITOR_BUILD_JSON "{\"version\":\"@MONITOR_version@\",\"hardware_profile\":\"@MONITOR_hardware_profile@\",\"layout_id\":\"@MONITOR_layout_id@\",\"storage_abi\":@MONITOR_storage_abi@,\"rollback_bootloader\":true,\"boot_health\":1}"

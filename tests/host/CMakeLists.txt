@@ -235,6 +235,9 @@ else()
     target_compile_options(inspection_service_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(inspection_scenarios
+    pending_boot_keeps_read_only_inspection_available
+    pending_boot_rejects_calibration_mutation
+    authorized_activate_ota_payload_reaches_owner
     authorized_ota_payload_reaches_staging_owner
     unauthorized_ota_payload_is_not_read_or_queued
     truncated_ota_payload_cannot_reach_owner
@@ -319,7 +322,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h"
     DEPENDS make_ota_fixture.py "${ota_test_build}/defender_monitor.bin"
             "${ota_test_build}/bootloader/bootloader.bin" "${ota_test_build}/partition_table/partition-table.bin"
             "${CMAKE_CURRENT_LIST_DIR}/../../tools/firmware_bundle.py")
-add_executable(ota_tests "${ota_component}/monitor_ota.c" ota_tests.c
+add_executable(ota_tests "${ota_component}/monitor_ota.c" "${ota_component}/ota_boot.c" ota_tests.c
     "${MONITOR_IDF_PATH}/components/json/cJSON/cJSON.c" "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h")
 target_include_directories(ota_tests PRIVATE "${ota_component}/include" "${ota_component}"
     "${settings_component}/include" "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_build/include"
@@ -332,6 +335,7 @@ else()
     target_compile_options(ota_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(ota_scenarios
+    pending_startup_cannot_start_staging
     malformed_json_or_source_cannot_queue_work
     wrong_image_identity_never_erases
     new_pairing_invalidates_completed_stage
@@ -355,6 +359,46 @@ set(ota_scenarios
     pairing_revocation_aborts_transfer
     cancellation_aborts_transfer
     total_deadline_does_not_stage_partial_image)
+list(APPEND ota_scenarios
+    activation_rechecks_and_selects_only_verified_stage
+    activation_corrupt_readback_never_selects
+    activation_wrong_candidate_or_generation_never_selects
+    activation_changed_selection_never_selects
+    activation_revoked_pairing_never_selects
+    activation_native_selection_failure_is_not_success
+    activation_blocks_overlapping_mutations
+    activation_accepted_before_wifi_loss_still_restarts)
 foreach(scenario IN LISTS ota_scenarios)
     add_test(NAME "ota.${scenario}" COMMAND ota_tests "${scenario}")
+endforeach()
+
+add_executable(ota_boot_tests "${ota_component}/ota_boot.c" ota_boot_tests.c)
+target_include_directories(ota_boot_tests PRIVATE "${ota_component}/include" "${ota_component}" fakes)
+set_target_properties(ota_boot_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(ota_boot_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(ota_boot_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+foreach(scenario
+    stale_interval_requires_new_progress_window
+    offline_local_progress_confirms_pending_candidate
+    confirmed_initial_boot_does_not_rewrite_selection
+    fallback_reports_rejected_build_after_local_progress
+    unreadable_boot_metadata_never_confirms
+    unknown_running_state_never_confirms
+    failed_confirmation_write_rejects_candidate
+    frozen_capture_never_confirms
+    frozen_display_never_confirms
+    stale_capture_never_confirms
+    stale_display_never_confirms
+    future_source_never_confirms
+    worker_stall_never_confirms
+    network_owner_stall_never_confirms
+    inspection_owner_stall_never_confirms
+    listener_starting_never_confirms
+    uninitialized_services_never_confirms
+    invalid_settings_or_unsettled_calibration_never_confirms
+    confirmed_baseline_health_failure_stays_diagnostic)
+    add_test(NAME "ota_boot.${scenario}" COMMAND ota_boot_tests "${scenario}")
 endforeach()

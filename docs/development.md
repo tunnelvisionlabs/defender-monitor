@@ -62,7 +62,11 @@ Keep the lockfile tracked; `managed_components/` is generated. The custom
 partition table reserves two OTA slots and independent persistent-data regions,
 and the bootloader has rollback support. See
 [firmware bundles](firmware-bundles.md) for packaging and Windows use.
-[OTA staging](ota-staging.md) is implemented; activation is not. The
+[OTA staging](ota-staging.md),
+[activation, and local-health rollback](ota-updates.md) are implemented with
+automated coverage. Their physical acceptance remains pending. Startup retains
+the bootloader's 60-second RTC watchdog until local health passes; existing
+generated configurations need refreshed defaults. The
 [USB recovery procedure](firmware-recovery.md) and isolated fault artifacts are
 prepared for separate physical acceptance.
 

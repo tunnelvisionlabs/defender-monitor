@@ -33,7 +33,9 @@ prepared; physical recovery acceptance is not complete.
 
 [Authenticated OTA staging](docs/ota-staging.md) transfers and verifies an
 application in the inactive slot using a temporary Windows HTTPS source.
-Activation is not implemented, and physical staging acceptance is pending.
+[Activation and startup rollback](docs/ota-updates.md) select a verified stage,
+confirm local health, and recover a failed candidate. Physical OTA acceptance
+remains pending for the planned USB visit.
 
 [USB inspection](docs/usb-inspection.md) exposes exact build/camera/progress
 information and owner-requested private images through a bounded local protocol.
@@ -45,10 +47,9 @@ connects independently with offline correction and local/USB status.
 [Authenticated Wi-Fi inspection](docs/wifi-inspection.md) shares the same image
 and device contracts, using saved owner trust without MQTT or Home Assistant.
 
-Recognition, MQTT publishing, OTA activation, touch behavior, the visual
-calibration editor, and the complete light shroud are not implemented. There is
-no installable Home Assistant integration. Requirements and implementation order
-are tracked in the
+Recognition, MQTT publishing, touch behavior, the visual calibration editor, and
+the complete light shroud are not implemented. There is no installable Home
+Assistant integration. Requirements and implementation order are tracked in the
 [MVP Story](https://github.com/tunnelvisionlabs/defender-monitor/issues/1).
 
 This is an observation project: the monitor does not operate the RO controls or
