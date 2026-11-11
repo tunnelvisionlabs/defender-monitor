@@ -6,7 +6,9 @@ independent operation. It uses paired HTTPS from elsewhere on the local network
 or the trusted USB service connection. MQTT and Home Assistant are not required.
 Remote camera adjustment, profile application, segment alignment, durable
 readback, and cold-start reload have been exercised on the supplied assembly.
-The current computer client uses profile files and commands.
+The [browser editor](calibration-editor.md) adds visual draft editing,
+snapshots, and explicit camera/Apply/Save controls using the same API. The
+file/command client remains available for scripted or USB service work.
 
 Profiles made before the final shroud and geometry settle are provisional.
 Changes to the mount, tray angle, stock camera pose, sensor, or panel require a

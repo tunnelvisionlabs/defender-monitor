@@ -56,6 +56,8 @@ class Peer:
                     info = dict(copy.deepcopy(INFO), logical_id=owner["logical_id"])
                     if peer.calibration is not None:
                         info["calibration"] = dict(state="uncalibrated", revision=0)
+                        if hasattr(peer.calibration, "inspect_info"):
+                            info.update(peer.calibration.inspect_info())
                     if peer.ota is not None:
                         info.update(peer.ota.inspect_info() if hasattr(peer.ota, "inspect_info") else peer.ota.info)
                         info["ota"] = dict(protocol=1, staging=True, activation=peer.ota.state["activation_supported"])
@@ -75,15 +77,18 @@ class Peer:
                         return
                     body = usb.encode(usb.Packet(usb.RESPONSE, packet.operation, 0, packet.request_id, json.dumps(reply).encode()))
                 else:
-                    body = usb.encode(usb.Packet(usb.RESPONSE, usb.IMAGE, 0, packet.request_id, json.dumps(METADATA).encode()))
-                    for offset in range(0, len(PIXELS), 1024):
+                    metadata, pixels = peer.calibration.capture() if hasattr(peer.calibration, "capture") else (METADATA, PIXELS)
+                    body = usb.encode(usb.Packet(usb.RESPONSE, usb.IMAGE, 0, packet.request_id, json.dumps(metadata).encode()))
+                    for offset in range(0, len(pixels), 1024):
                         body += usb.encode(usb.Packet(usb.DATA, usb.IMAGE, 0, packet.request_id,
-                                                       struct.pack("<I", offset) + PIXELS[offset:offset + 1024]))
-                    crc = zlib.crc32(PIXELS) ^ int(peer.behavior == "wrong_crc")
+                                                       struct.pack("<I", offset) + pixels[offset:offset + 1024]))
+                    crc = zlib.crc32(pixels) ^ int(peer.behavior == "wrong_crc")
                     body += usb.encode(usb.Packet(usb.END, usb.IMAGE, 0, packet.request_id, struct.pack("<I", crc)))
                     if peer.behavior == "truncated_image": body = body[:len(body) // 2]
                 if peer.behavior == "malformed": body = b"malformed\0" + body
-                if peer.behavior == "trailing": body += b"unframed-trailing-data"
+                if (peer.behavior == "trailing" or
+                    (peer.behavior == "trailing_calibration_mutation" and usb.CAL_CAMERA <= packet.operation <= usb.CAL_SAVE)):
+                    body += b"unframed-trailing-data"
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain" if peer.behavior == "wrong_media" else "application/octet-stream")
                 size = len(body) + (10 if peer.behavior == "truncated_http" else 0)

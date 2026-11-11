@@ -19,8 +19,10 @@ and measured hardware evidence.
 validated panel profiles, per-segment alignment outlines, and durable
 save/reload. Remote application, saved readback, and independent cold-start
 reload pass on the current carrier. The provisional profile marks observed
-segments and keeps unobserved geometry unknown. The computer client currently
-uses profile files and commands. Editable
+segments and keeps unobserved geometry unknown. The
+[browser calibration editor](docs/calibration-editor.md) adds snapshot overlays,
+draggable segment corners, camera tuning, and explicit Apply/Save through a
+local Windows helper. Its physical acceptance remains pending. Editable
 [mounting fit coupons and a carrier prototype](hardware/mount/README.md) include
 measured fit results and printing instructions.
 
@@ -47,9 +49,9 @@ connects independently with offline correction and local/USB status.
 [Authenticated Wi-Fi inspection](docs/wifi-inspection.md) shares the same image
 and device contracts, using saved owner trust without MQTT or Home Assistant.
 
-Recognition, MQTT publishing, touch behavior, the visual calibration editor, and
-the complete light shroud are not implemented. There is no installable Home
-Assistant integration. Requirements and implementation order are tracked in the
+Recognition, MQTT publishing, touch behavior, and the complete light shroud are
+not implemented. There is no installable Home Assistant integration.
+Requirements and implementation order are tracked in the
 [MVP Story](https://github.com/tunnelvisionlabs/defender-monitor/issues/1).
 
 This is an observation project: the monitor does not operate the RO controls or

@@ -36,6 +36,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Check supported file formatting
         run: npm run check
+      - name: Check calibration editing and coordinates
+        run: npm run test:editor
 
   toolchain:
     name: Read firmware SDK pin

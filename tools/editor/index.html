@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Defender calibration</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <script type="module" src="/editor.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">DEFENDER MONITOR</p>
+        <h1>Calibration workspace</h1>
+        <p>Adjust the calibration while your monitor stays fixed.</p>
+      </div>
+      <div class="actions">
+        <button id="read">Read monitor state</button
+        ><button id="capture" class="primary" disabled>Capture snapshot</button>
+      </div>
+    </header>
+    <div id="message" role="status" aria-live="polite">
+      Read the selected monitor to begin. Changes stay in your draft until you
+      apply them.
+    </div>
+    <main>
+      <section class="workspace" aria-label="Image and draft geometry">
+        <div class="section-heading">
+          <h2>Panel snapshot</h2>
+          <span class="badge" id="freshness">No snapshot requested</span>
+        </div>
+        <div class="canvas-wrap">
+          <canvas
+            id="panel"
+            width="960"
+            height="720"
+            tabindex="0"
+            aria-label="Panel snapshot and calibration outlines. Select a region, then use arrow keys to move it or a selected segment corner."
+          ></canvas>
+        </div>
+        <div class="image-caption">
+          <span id="image-time"
+            >A snapshot is taken only when you request it.</span
+          ><span>USB connector down</span>
+        </div>
+        <div class="toolbar">
+          <label>Region<select id="region"></select></label
+          ><label class="scale"
+            >Image scale<select id="scale">
+              <option value="fit">Fit</option>
+              <option value="640">2× pixels</option>
+              <option value="960">3× pixels</option>
+            </select></label
+          ><button id="move" aria-pressed="true">Move region</button
+          ><button id="draw" aria-pressed="false">Draw region</button
+          ><button id="undo" disabled>Undo edit</button>
+        </div>
+        <p id="instruction" class="hint">
+          Capture an image, then choose the part of the panel you want to mark.
+        </p>
+        <div class="geometry-grid">
+          <section class="card">
+            <h3>Region bounds</h3>
+            <p class="hint">
+              Positions follow the image above. Moving a digit also moves its
+              marked segments.
+            </p>
+            <div id="bounds" class="number-grid"></div>
+          </section>
+          <section class="card">
+            <h3>Segment corners</h3>
+            <label>Segment<select id="segment"></select></label>
+            <div class="actions small">
+              <button id="mark">Mark four corners</button
+              ><button id="unknown">Set unknown</button>
+            </div>
+            <p id="segment-status" class="hint">
+              Unobserved segments stay unknown.
+            </p>
+            <div id="corners"></div>
+          </section>
+        </div>
+      </section>
+      <aside>
+        <section class="card">
+          <div class="section-heading">
+            <h2>Calibration draft</h2>
+            <span id="draft-status" class="badge">Not loaded</span>
+          </div>
+          <label
+            >Camera / mount name<input
+              id="geometry"
+              maxlength="96"
+              placeholder="e.g. carrier-01"
+              autocomplete="off"
+          /></label>
+          <p id="revisions" class="hint">No confirmed state read yet.</p>
+          <button id="review" disabled>
+            Use current camera settings for draft
+          </button>
+          <p class="hint">
+            After a restart or camera change, capture again and review the
+            outlines before using the current settings.
+          </p>
+          <ul id="problems" class="problems"></ul>
+          <div class="actions">
+            <button id="apply" class="primary" disabled>
+              Apply calibration</button
+            ><button id="save" disabled>Save on monitor</button>
+          </div>
+          <p class="hint">
+            Apply is temporary. Save confirms a complete profile for independent
+            startup. Outlines show your geometry, not a recognized panel
+            reading.
+          </p>
+        </section>
+        <section class="card">
+          <h2>Camera tuning</h2>
+          <p class="hint">
+            Tune while viewing the actual lighting. Camera changes clear active
+            calibration and need a fresh snapshot.
+          </p>
+          <p id="camera-readback" class="hint">No camera settings read yet.</p>
+          <label class="check"
+            ><input id="auto-exposure" type="checkbox" />Automatic
+            exposure</label
+          >
+          <label
+            >Exposure code <span id="exposure-limit"></span
+            ><input id="exposure" type="number" min="0" step="1"
+          /></label>
+          <label class="check"
+            ><input id="auto-gain" type="checkbox" />Automatic gain</label
+          >
+          <label
+            >Gain code (0–64)<input
+              id="gain"
+              type="number"
+              min="0"
+              max="64"
+              step="1"
+          /></label>
+          <label class="check"
+            ><input id="auto-white-balance" type="checkbox" />Automatic white
+            balance</label
+          >
+          <button id="camera" disabled>Apply camera settings</button>
+          <p class="hint">
+            Values are camera driver codes. Automatic-mode values are cached
+            settings, not live measurements. Applied values are read back after
+            each change.
+          </p>
+        </section>
+        <section class="card">
+          <h2>Private profile files</h2>
+          <label
+            >Existing filename<input
+              id="file"
+              list="profile-files"
+              placeholder="name.json"
+              autocomplete="off" /></label
+          ><datalist id="profile-files"></datalist>
+          <div class="actions small">
+            <button id="open">Open file</button
+            ><button id="saved">Use saved profile</button
+            ><button id="new">New draft</button>
+          </div>
+          <label
+            >Export filename<input
+              id="filename"
+              value="calibration-draft.json"
+              autocomplete="off" /></label
+          ><button id="export" disabled>Export draft</button>
+          <p class="hint">
+            Files stay in the helper's private calibration folder. Export always
+            creates a new file; accepted files are preserved.
+          </p>
+        </section>
+        <section class="card">
+          <h2>Monitor display</h2>
+          <div class="actions small">
+            <button id="align" disabled>Show applied region</button
+            ><button id="normal" disabled>Normal preview</button>
+          </div>
+          <p class="hint">
+            The monitor shows applied geometry. Closing this page leaves it
+            operating independently.
+          </p>
+        </section>
+      </aside>
+    </main>
+  </body>
+</html>

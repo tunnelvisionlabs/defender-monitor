@@ -137,8 +137,10 @@ class Client:
 
     Does not reset/provision/flash the peer. Reads are bounded by transport's
     short timeout and an overall deadline. Every image request inspects the
-    selected profile/build first. A disconnect requires a fresh Client/open;
-    partial images never escape capture().
+    selected profile/build first. USB disconnect requires a fresh Client/open;
+    HTTPS starts fresh framing at each independent POST, including readback
+    after an interrupted response. No mutation is retried automatically.
+    Partial images never escape capture().
     """
 
     def __init__(self, serial_port, profile, expected_elf=None, clock=time.monotonic, timeout_s=15):
@@ -157,6 +159,10 @@ class Client:
         deadline = self.clock() + self.timeout_s
         self.request_id = self.request_id % 0xFFFFFFFF + 1
         self.pending.clear()
+        if getattr(self.port, "strict_frames", False):
+            # Each HTTPS request opens a new, bounded HTTP message. A rejected
+            # trailing fragment must not contaminate the next explicit read.
+            self.reader = FrameReader(strict=True)
         # Leading delimiter also discards an interrupted previous request.
         request = b"\0" + encode(Packet(REQUEST, operation, 0, self.request_id, payload))
         try:
@@ -233,7 +239,9 @@ class Client:
         if len(payload) > CAL_JSON_MAX:
             raise InspectionError("Calibration request exceeds its bound")
         try:
-            result = json.loads(self.request(operation, payload))
+            data = self.request(operation, payload)
+            self._finish()
+            result = json.loads(data)
             if isinstance(result, dict) and result.get("logical_id") != info.get("logical_id"):
                 raise PeerMismatch("Calibration identity changed; inspect the selected target again")
             if (not isinstance(result, dict) or type(result["confirmed"]) is not bool or

@@ -305,6 +305,10 @@ def create_bundle(build_directory, output):
         shutil.copyfile(Path(__file__).with_name("install_firmware.py"), root / "install_firmware.py")
         shutil.copyfile(Path(__file__).with_name("setup_monitor.py"), root / "setup_monitor.py")
         shutil.copyfile(Path(__file__).with_name("calibrate_monitor.py"), root / "calibrate_monitor.py")
+        shutil.copyfile(Path(__file__).with_name("calibration_editor.py"), root / "calibration_editor.py")
+        (root / "editor").mkdir()
+        for asset in ("index.html", "editor.js", "model.mjs", "editor.css"):
+            shutil.copyfile(Path(__file__).with_name("editor") / asset, root / "editor" / asset)
         shutil.copyfile(Path(__file__).with_name("stage_firmware.py"), root / "stage_firmware.py")
         shutil.copyfile(Path(__file__).with_name("update_firmware.py"), root / "update_firmware.py")
         shutil.copyfile(Path(__file__).with_name("requirements.txt"), root / "requirements.txt")
@@ -323,6 +327,7 @@ def create_bundle(build_directory, output):
             "Chip detection alone does not prove complete board identity.\n"
             "Offline Wi-Fi/access setup: python setup_monitor.py --help\n"
             "Paired Wi-Fi calibration: python calibrate_monitor.py --help\n"
+            "Local browser calibration: python calibration_editor.py --help\n"
             "Authenticated OTA staging: python stage_firmware.py --help\n"
             "OTA activation and read-only recovery checks: python update_firmware.py --help\n"
             "Keep settings and owner trust files in an explicit private local directory.\n"

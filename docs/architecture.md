@@ -37,6 +37,12 @@ identity independently of routing. The authenticated connection also carries
 bounded [calibration commands](calibration.md), shared with trusted USB service.
 No MQTT publisher or recognition component exists.
 
+The [browser editor](calibration-editor.md) runs on a loopback Windows helper.
+It retains paired credentials in Python and reuses the existing inspection and
+calibration clients. Browser drafts, coordinate transforms, and validation stay
+separate from device mutation, with explicit Apply/Save and context/readback
+guards. Static snapshots retain their original freshness metadata.
+
 ## Responsibilities
 
 | Component             | Responsibility                                                           |
