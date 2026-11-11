@@ -246,6 +246,12 @@ remains available for those observations.
 
 ### Mounted dark-scene observation: 2026-11-11
 
+The first printed carrier's gross fit passes on the actual panel, and the stock
+assembly is powered in it. The owner reports small placement play beyond the
+alignment needed for calibration. Fine physical reseating using a local live
+crop and saved expected-element outline is now an implemented calibration aid;
+refit accuracy still needs verification against that saved geometry.
+
 With room lights out, the owner reports large character halos as the camera
 automatically brightens the scene. Authenticated snapshots also show clipped
 characters and a bright LED; driver state reports automatic exposure and gain
@@ -260,6 +266,11 @@ manual controls and segment alignment views. Subsequent manual tuning produced
 distinct strokes in sampled dark images, and profile application/save/cold
 reload passed on the current carrier. See that guide for the exact evidence and
 limits. Final shrouded optics and refit repeatability remain unverified.
+
+The [mount notes](../hardware/mount/README.md) record fit and sampled progress
+evidence. Native exported images retain sensor axes, independently of the LCD's
+USB-down display transform. No new numeric field of view, lens-spacing
+measurement, calibrated region, or recognition result is established here.
 
 ## Bench acceptance procedure and remaining checks
 
@@ -280,9 +291,9 @@ limits. Final shrouded optics and refit repeatability remain unverified.
 ## Panel measurement worksheet
 
 The Defender is away from the development computer. Use a USB power source at
-the panel and record observations on paper or another device, then copy them
-back. Wi-Fi is not required for this step. A temporary repeatable fixture and
-light shield should hold the camera still without final enclosure geometry.
+the panel and inspect it remotely over authenticated Wi-Fi, recording physical
+measurements beside it. A steady temporary fixture is unavailable; use the
+printed carrier, followed by the shroud, to establish the actual geometry.
 
 For each trial, record the following. Distances refer to the front of the camera
 lens and the control-panel face, along the viewing direction. Do not substitute

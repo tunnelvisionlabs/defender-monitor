@@ -31,10 +31,14 @@ save/reload. Remote application, saved readback, and independent cold-start
 reload pass on the current carrier. The provisional profile marks observed
 segments and keeps unobserved geometry unknown.
 
-Recognition, touch behavior, MQTT publishing, and mount geometry are not
-implemented. There is no installable Home Assistant custom integration. See
-[camera capture](docs/camera-capture.md) for the implemented contract, bring-up
-targets, and remaining hardware checks.
+Recognition, touch behavior, MQTT publishing, and the complete light shroud are
+not implemented. Editable
+[mounting fit coupons and a full carrier prototype](hardware/mount/README.md)
+are available for physical trials. The first carrier's gross fit passes, with
+placement play that needs fine alignment. A matching 45-degree tray/recess
+revision awaits printing. There is no installable Home Assistant custom
+integration. See [camera capture](docs/camera-capture.md) for the implemented
+contract, bring-up targets, and remaining hardware checks.
 
 The build also produces validated [USB/OTA bundles](docs/firmware-bundles.md)
 with an OTA-ready flash layout and exact running-build identity. Wireless
@@ -67,8 +71,8 @@ describe what the panel shows; they do not independently measure water quality.
 | -------------------- | ------------------------------------------------------------------------------------ |
 | `firmware/`          | Direct ESP-IDF camera bring-up application and components                            |
 | `integrations/mqtt/` | MQTT and Home Assistant discovery design                                             |
-| `hardware/mount/`    | Mount and shroud requirements; future editable CAD sources                           |
-| `tests/`             | Camera SDK-boundary host tests and fixture policy                                    |
+| `hardware/mount/`    | Mount requirements, editable carrier/fit models, and measured assembly reference     |
+| `tests/`             | Firmware/tooling regression tests and CAD export checks                              |
 | `docs/`              | Architecture, hardware investigation, development, and roadmap                       |
 | `local/`             | Ignored private configuration, calibration, images, and evidence; create when needed |
 | `toolchain.json`     | Firmware SDK and target selection                                                    |
