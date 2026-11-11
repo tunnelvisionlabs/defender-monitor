@@ -22,8 +22,9 @@ from test_monitor_usb import INFO, METADATA, PIXELS
 
 class Peer:
     """External TLS/HTTP device peer; production connection/client remain real."""
-    def __init__(self, device, owner, behavior="normal"):
+    def __init__(self, device, owner, behavior="normal", calibration=None):
         self.device, self.owner, self.behavior = device, owner, behavior
+        self.calibration = calibration
         self.requests = []
         self.temporary = tempfile.TemporaryDirectory()
         root = Path(self.temporary.name)
@@ -52,9 +53,17 @@ class Peer:
                 self.assert_request(packet)
                 if packet.operation == usb.INFO:
                     info = dict(copy.deepcopy(INFO), logical_id=owner["logical_id"])
+                    if peer.calibration is not None:
+                        info["calibration"] = dict(state="uncalibrated", revision=0)
                     if peer.behavior == "wrong_identity": info["logical_id"] = "22" * 16
                     if peer.behavior == "wrong_profile": info["contract"]["hardware_profile"] = "fictional-other-profile"
                     body = usb.encode(usb.Packet(usb.RESPONSE, usb.INFO, 0, packet.request_id, json.dumps(info).encode()))
+                elif usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED and peer.calibration is not None:
+                    reply = peer.calibration.handle(packet.operation, packet.payload)
+                    if reply is None:
+                        self.close_connection = True
+                        return
+                    body = usb.encode(usb.Packet(usb.RESPONSE, packet.operation, 0, packet.request_id, json.dumps(reply).encode()))
                 else:
                     body = usb.encode(usb.Packet(usb.RESPONSE, usb.IMAGE, 0, packet.request_id, json.dumps(METADATA).encode()))
                     for offset in range(0, len(PIXELS), 1024):
@@ -80,7 +89,8 @@ class Peer:
                 self.close_connection = True
 
             def assert_request(self, packet):
-                assert self.path == network.PATH and packet.kind == usb.REQUEST and packet.payload == b""
+                assert self.path == network.PATH and packet.kind == usb.REQUEST
+                assert packet.payload == b"" or (peer.calibration is not None and usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED)
                 assert self.headers["Content-Type"] == "application/octet-stream"
                 assert self.headers["Host"] == owner["server_name"]
 
@@ -205,7 +215,7 @@ class NetworkTests(unittest.TestCase):
 
     def test_remote_settings_mutation_is_rejected_before_connection(self):
         peer = self.peer()
-        with self.assertRaisesRegex(usb.InspectionError, "inspection requests only"):
+        with self.assertRaisesRegex(usb.InspectionError, "bounded"):
             self.client(peer).save_settings(1, 0, None)
         self.assertEqual(peer.requests, [])
 

@@ -105,6 +105,18 @@ and local broker/Home Assistant scenarios for interoperability when needed.
 Firmware-specific test projects may live beside the components they exercise;
 document their commands here when introduced.
 
+Calibration tests execute the production schema, camera controls, queued
+application, source-generation confirmation, and NVS save/reload with the same
+pinned SDK JSON library and sensor boundary used by capture tests. Display tests
+exercise actual contextual crops, reflected quadrilateral segment outlines, view
+changes, and DMA/freshness behavior. Calibration cases also cover unknown
+segments, invalid/overlapping polygons, full 21-segment persistence, and reload.
+HTTPS boundary tests check authorization and complete payload delivery before
+mutation. Windows client tests use real localhost TLS and shared fictional peers
+for manual controls, profile polling, saved readback, and lost replies without
+repeated writes. No normal test loads owner files or contacts the monitor; see
+[calibration](../docs/calibration.md).
+
 Do not add placeholder passing tests, private panel photographs, real household
 identifiers, or automatic live-device access. Keep any future public fixture
 corpus independently labeled and fictional or explicitly sanitized, with its

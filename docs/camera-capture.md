@@ -2,8 +2,9 @@
 
 The implemented path is native camera acquisition on the recorded XIAO ESP32S3
 Sense / OV3660 profile. It supplies raw frames and USB diagnostics. The separate
-[Round Display preview](preview-and-optics.md) consumes those frames.
-Calibration, recognition, Wi-Fi, MQTT, and OTA remain separate work.
+[Round Display preview](preview-and-optics.md) consumes those frames. The
+separate [calibration owner](calibration.md) now applies camera controls between
+frame leases. Recognition, MQTT, and OTA remain separate work.
 
 Firmware compilation, 28 host scenarios, cold startup, and a five-minute
 camera-only capture trial have passed on the supplied assembly. The measured
@@ -52,6 +53,16 @@ Progress preserves the most recent successful acquisition as historical evidence
 while recording failures. `ready` means initialization succeeded; it does not
 establish freshness. Reading progress or printing a log does not renew an
 acquisition timestamp.
+
+Explicit control writes validate the pinned sensor timing range, verify manual
+register readback, and attempt restoration on failure. A failed restoration
+makes controls invalid and blocks acquisition until repaired. Each attempted
+write starts a control generation. Any queued pre-write frame and two distinct
+post-write sources are discarded with `ESP_ERR_NOT_FINISHED`, without counting
+them as capture failures. Delivered frames identify their control generation.
+This is a bounded settling policy; its optical effect still needs physical
+verification. Cached automatic values remain driver codes rather than measured
+exposure/gain. No calibration storage is opened by the camera component itself.
 
 ## Bring-up targets and resource bounds
 

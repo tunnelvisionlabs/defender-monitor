@@ -84,6 +84,17 @@ class SerialPeer:
 
 
 class UsbInspectionTests(unittest.TestCase):
+    def test_camera_control_generation_mismatch_never_returns_an_image(self):
+        info = copy.deepcopy(INFO)
+        info["capture"]["controls_revision"] = 2
+        metadata = dict(METADATA, camera_revision=1)
+        client, _ = self.client(info=info, metadata=metadata)
+        with self.assertRaisesRegex(usb.InspectionError, "settings changed"):
+            client.capture()
+        metadata["camera_revision"] = 2
+        client, _ = self.client(info=info, metadata=metadata)
+        self.assertEqual(client.capture()[1], PIXELS)
+
     def client(self, **kwargs):
         peer = SerialPeer(**kwargs)
         return usb.Client(peer, usb.PROFILE, clock=peer.clock), peer

@@ -31,6 +31,7 @@ typedef struct {
     uint64_t sequence;
     int64_t capture_started_us;
     int64_t delivered_us;
+    uint32_t controls_revision; /* Camera control generation for these pixels. */
 } monitor_camera_frame_t;
 
 typedef struct {
@@ -46,6 +47,10 @@ typedef struct {
     int64_t last_delivery_us;
     esp_err_t last_error;
     esp_err_t cleanup_error;
+    bool controls_valid;
+    uint32_t controls_revision;
+    unsigned settling_frames;
+    uint64_t settling_discards;
 } monitor_camera_status_t;
 
 typedef struct {
@@ -53,6 +58,30 @@ typedef struct {
     int auto_exposure, auto_gain, auto_white_balance;
     int exposure_control_value, gain_control_value;
 } monitor_camera_settings_t;
+
+typedef struct {
+    bool auto_exposure, auto_gain, auto_white_balance;
+    int exposure_code; /* OV3660 driver code, not microseconds. */
+    int gain_code; /* OV3660 driver code, 0..64, not measured gain. */
+} monitor_camera_controls_t;
+
+/** Camera-owner task only, with no frame outstanding. Probe the pinned sensor's
+ * current vertical timing limit through its public register API. No mutation.
+ * The returned exposure maximum applies to the fixed QVGA clock/timing profile.
+ */
+esp_err_t monitor_camera_exposure_limit(int *maximum);
+
+/** Camera-owner task only, with no live frame. Validate before register writes,
+ * disable automatic loops while setting values, and verify manual register
+ * readback. On I/O failure, attempt to restore the previous control modes and
+ * values. A failed restore makes controls_valid false until a successful apply.
+ * Every attempted write starts a new generation and discards two subsequent
+ * distinct source frames after the write boundary. This settling policy is a
+ * configured bound, not a measured exposure-time guarantee. Acquire returns
+ * ESP_ERR_NOT_FINISHED while discarding; those are not acquisition failures.
+ * May block on bounded SDK sensor I/O; retains no pointer and performs no flash.
+ */
+esp_err_t monitor_camera_apply_controls(const monitor_camera_controls_t *controls);
 
 /** Read the pinned driver's cached sensor control state from the camera-owner
  * task. No register I/O or mutation. Exposure/gain values are driver codes,

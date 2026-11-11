@@ -17,6 +17,8 @@ MAX_WIRE = 3104
 PROFILE = "xiao-esp32s3-sense-ov3660-round-display"
 REQUEST, RESPONSE, DATA, END, LOG = range(1, 6)
 INFO, IMAGE = 1, 2
+CAL_STATUS, CAL_CAMERA, CAL_APPLY, CAL_ALIGN, CAL_SAVE, CAL_SAVED = range(9, 15)
+CAL_JSON_MAX = 2048
 HEADER = struct.Struct("<4sBBBBIH")
 IMAGE_BYTES = 320 * 240 * 2
 
@@ -217,6 +219,34 @@ class Client:
             raise InspectionError("Expected setup response")
         return packet.payload
 
+    def calibration(self, operation, value=None):
+        """Explicit calibration operation after verified target/build inspection.
+
+        No retries: a lost reply can follow a completed mutation. Read status
+        before deciding whether another operation is needed.
+        """
+        info = self.inspect()
+        if operation not in range(CAL_STATUS, CAL_SAVED + 1) or not isinstance(info.get("calibration"), dict):
+            raise InspectionError("Selected firmware does not support this calibration operation")
+        payload = b"" if value is None else json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
+        if len(payload) > CAL_JSON_MAX:
+            raise InspectionError("Calibration request exceeds its bound")
+        try:
+            result = json.loads(self.request(operation, payload))
+            if isinstance(result, dict) and result.get("logical_id") != info.get("logical_id"):
+                raise PeerMismatch("Calibration identity changed; inspect the selected target again")
+            if (not isinstance(result, dict) or type(result["confirmed"]) is not bool or
+                    result["boot_id"] != info["boot_id"] or
+                    any(type(result[key]) is not bool if result["confirmed"] else
+                        (result[key] is not None and type(result[key]) is not bool)
+                        for key in ("accepted", "saved", "applied")) or
+                    any(type(result[key]) is not int or not 0 <= result[key] <= 2147483646
+                        for key in ("revision", "saved_revision"))):
+                raise InspectionError("Malformed calibration result; read back actual state")
+            return result
+        except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
+            raise InspectionError("Malformed calibration result; read back actual state") from error
+
     def settings(self, bootstrap=False):
         return json.loads(self.request(4 if bootstrap else 3))
 
@@ -247,6 +277,9 @@ class Client:
                     not metadata["source_us"] <= metadata["delivered_us"] <= metadata["transfer_started_us"] or
                     metadata["transfer_started_us"] - metadata["source_us"] > 1_000_000):
                 raise InspectionError("Invalid, incompatible, stale, or restarted image source")
+            if ("controls_revision" in info["capture"] and
+                    metadata.get("camera_revision") != info["capture"]["controls_revision"]):
+                raise InspectionError("Camera settings changed during the request; inspect and capture again")
         except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
             raise InspectionError("Malformed image metadata") from error
         pixels = bytearray()

@@ -12,8 +12,12 @@ Hold the complete XIAO ESP32S3 Sense, camera, and Round Display assembly at a
 known location and orientation over the Defender panel. Provide a full shroud
 that excludes external light, including seams and cable openings. Tool-free
 removal and reinstallation must return the camera to a repeatable position
-without requiring recalibration. Geometry changes still require calibration
-review.
+without requiring recalibration. The owner permits fine physical adjustment
+using a local live-image/expected-outline aid from the existing saved
+calibration; that aid is now implemented. Installed precision adjustment proved
+difficult, so computer-side profile corrections are also essential. Geometry
+changes still require calibration review, and repeatable refitting remains
+unverified.
 
 Keep the assembly non-intrusive and serviceable: retain access to RO controls
 and service points through a removable design, avoid permanent RO modifications,

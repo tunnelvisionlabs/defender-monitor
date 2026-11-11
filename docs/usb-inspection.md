@@ -56,6 +56,12 @@ Calibration coordinates refer to native pixels. Metadata keeps source/delivery
 timestamps, boot token, sequence, and build; transfer completion never renews
 age.
 
+Snapshots also carry the source's camera-control generation. The client rejects
+a mismatch with request-time inspection rather than attributing old pixels to
+new settings. Calibration status and explicit mutations use the separate
+[calibration workflow](calibration.md); ordinary `inspect`/`image` stay
+read-only.
+
 Only completely transferred, checksum-verified images are saved. Existing files
 are never replaced. Metadata is written last; handled write errors remove files
 created by that save, while abrupt process/power loss may leave partial output.
@@ -88,6 +94,13 @@ Operation 8 has no payload and requests a station reconnect without changing
 saved settings. Its empty response acknowledges the request; inspect the
 [network lifecycle](wifi-connection.md) for actual recovery.
 
+Operations 9–14 are calibration status, camera control, profile apply, alignment
+view, explicit save, and saved-profile readback. They share the camera-owner
+queue and validation used by authenticated HTTPS. Mutating requests are complete
+JSON payloads bound to the current boot/revision; no partial profile can apply.
+See the [calibration contract](calibration.md) for bounds and uncertain
+outcomes.
+
 Each packet is COBS-encoded and terminated by zero. Decoded fields are:
 
 | Bytes     | Meaning                                         |
@@ -100,15 +113,15 @@ Each packet is COBS-encoded and terminated by zero. Decoded fields are:
 
 Payloads are at most 3,072 bytes; the wire buffer is 3,104 bytes. Kinds are
 request (1), response (2), image data (3), image end (4), and log (5).
-Operations are inspection (1) and image (2). Requests have a nonzero ID, zero
-status, and empty payload. Status is success (0), bad request (1), busy (2), not
-ready (3), or timeout (4). Malformed/unsupported-version frames are discarded; a
-valid but unsupported request receives bad request. A leading zero
-resynchronizes an interrupted command. Device replies also start with a
-delimiter so the first response can be separated from raw startup text. A
-partial device request expires after one second without input. Requests are
-handled serially; only the fixed 1,024-byte SDK RX buffer awaits later work,
-with no unbounded command queue.
+Inspection (1) and image (2) requests have a nonzero ID, zero status, and empty
+payload; setup/calibration operations use their bounded payloads above. Protocol
+status is success (0), bad request (1), busy (2), not ready (3), or timeout (4).
+Malformed/unsupported-version frames are discarded; a valid but unsupported
+request receives bad request. A leading zero resynchronizes an interrupted
+command. Device replies also start with a delimiter so the first response can be
+separated from raw startup text. A partial device request expires after one
+second without input. Requests are handled serially; only the fixed 1,024-byte
+SDK RX buffer awaits later work, with no unbounded command queue.
 
 Inspection responses and initial image metadata are bounded UTF-8 JSON. Image
 data has a four-byte little-endian offset and at most 1,024 data bytes. Offsets

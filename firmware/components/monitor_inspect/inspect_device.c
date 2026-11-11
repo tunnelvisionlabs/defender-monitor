@@ -13,6 +13,7 @@
 #include "monitor_preview.h"
 #include "monitor_wifi.h"
 #include "monitor_settings.h"
+#include "monitor_calibration.h"
 #include "inspect_https.h"
 static bool boot_metadata(char digest[65], const esp_partition_t **boot,
                           const esp_partition_t *running, const char **state)
@@ -69,6 +70,8 @@ size_t inspect_device_info(char *output, size_t capacity)
     char https[384], identity[33];
     if (inspect_https_status(https, sizeof(https)) == 0) strcpy(https, "null");
     monitor_settings_get_identity(identity);
+    char calibration[320];
+    if (monitor_calibration_summary(calibration, sizeof(calibration)) == 0) strcpy(calibration, "null");
     const int length = snprintf(output, capacity,
         "{\"protocol\":1,\"project\":\"%s\",\"version\":\"%s\",\"idf\":\"%s\","
         "\"elf_sha256\":\"%s\",\"contract\":%s,\"boot_id\":\"%s\",\"uptime_us\":%" PRId64 ","
@@ -76,14 +79,15 @@ size_t inspect_device_info(char *output, size_t capacity)
         "\"running_partition\":{\"label\":\"%s\",\"offset\":%" PRIu32 ",\"size\":%" PRIu32 "},"
         "\"boot_selection\":{\"stable\":%s,\"offset\":%" PRIu32 ",\"ota_state\":\"%s\",\"otadata_sha256\":\"%s\"},"
         "\"capture\":{\"ready\":%s,\"sensor_pid\":%u,\"frames\":%" PRIu64 ",\"failures\":%" PRIu64 ","
-        "\"source_us\":%" PRId64 ",\"source_age_us\":%" PRId64 ",\"error\":%d},"
+        "\"source_us\":%" PRId64 ",\"source_age_us\":%" PRId64 ",\"error\":%d,"
+        "\"controls_valid\":%s,\"controls_revision\":%u,\"settling_frames\":%u},"
         "\"camera_settings\":{\"valid\":%s,\"source\":\"driver_control_state\","
         "\"format\":\"rgb565-msb\",\"width\":320,\"height\":240,\"xclk_hz\":20000000,"
         "\"hmirror\":%d,\"vflip\":%d,\"brightness\":%d,\"contrast\":%d,\"saturation\":%d,"
         "\"auto_exposure\":%d,\"auto_gain\":%d,\"auto_white_balance\":%d,"
         "\"exposure_control_value\":%d,\"gain_control_value\":%d},"
         "\"preview\":{\"ready\":%s,\"rendered\":%" PRIu64 ",\"state\":%d,\"pending\":%s},"
-        "\"calibration\":\"not_implemented\",\"network\":%s,\"https\":%s,\"logical_id\":\"%s\","
+        "\"calibration\":%s,\"network\":%s,\"https\":%s,\"logical_id\":\"%s\","
         "\"free_internal\":%u,\"free_psram\":%u}",
         app->project_name, app->version, app->idf_ver, elf, monitor_build_contract(), boot, now,
         (int)s_chip.model, (unsigned)s_chip.revision, s_flash_bytes, (unsigned)esp_psram_get_size(),
@@ -93,12 +97,13 @@ size_t inspect_device_info(char *output, size_t capacity)
         ota_state, otadata_hash,
         capture.ready ? "true" : "false", capture.sensor_pid, capture.frames_delivered,
         capture.acquisition_failures, capture.last_capture_started_us, age, (int)capture.last_error,
+        capture.controls_valid ? "true" : "false", (unsigned)capture.controls_revision, capture.settling_frames,
         settings_error == ESP_OK ? "true" : "false", settings.hmirror, settings.vflip,
         settings.brightness, settings.contrast, settings.saturation, settings.auto_exposure,
         settings.auto_gain, settings.auto_white_balance, settings.exposure_control_value,
         settings.gain_control_value, preview.display_ready ? "true" : "false", preview.rendered,
         (int)preview.state, preview.transfer_pending ? "true" : "false",
-        network, https, identity,
+        calibration, network, https, identity,
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     return length > 0 && (size_t)length < capacity ? (size_t)length : 0;

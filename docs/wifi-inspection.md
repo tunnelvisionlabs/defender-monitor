@@ -3,7 +3,8 @@
 The existing Windows inspection tool now reaches the monitor through native
 ESP-IDF HTTPS, using the same framing, build/profile checks, camera controls,
 progress, and complete raw snapshots as USB. MQTT and Home Assistant can remain
-unconfigured. Calibration changes and durable profiles remain separate work.
+unconfigured. Explicit [calibration commands](calibration.md) now use the same
+paired connection for controls, profile application, alignment, and saving.
 
 ## Windows workflow
 
@@ -70,9 +71,10 @@ calibration are preserved.
 HTTPS exposes only `POST /api/v1/inspect` with an exact `Authorization: Bearer`
 token and `Content-Type: application/octet-stream`. The body is one version-1
 COBS/CRC request from the [shared USB protocol](usb-inspection.md), optionally
-preceded by a zero delimiter. Only INFO (1) and IMAGE (2), with empty payloads,
-are supported. Remote setup/control mutations are rejected. HTTP errors use
-400/401/413/503; an unpaired device does not start a listener.
+preceded by a zero delimiter. INFO (1) and IMAGE (2) have empty payloads;
+calibration operations 9–14 accept complete bounded requests. Remote network
+setup/pairing/reconnect mutations are rejected. HTTP errors use 400/401/413/503;
+an unpaired device does not start a listener.
 
 A successful response is a chunked HTTP body containing the same response,
 ordered image-data, and final CRC frames as USB. The client checks HTTP framing
@@ -95,12 +97,12 @@ creation does not renew source freshness or constitute a valid RO observation.
 ## Resource limits and validation
 
 The native server allows one TLS client, one URI, 512-byte request headers,
-64-byte URI/body limits, a five-second handshake timeout, and a three-second
-post-handshake header deadline. Body reception checks a two-second deadline;
-native socket reads/writes also have two-second waits. The lifecycle owner
-enforces a twenty-second total post-handshake session limit at 250 ms intervals,
-including slow header senders. It shuts down overdue sockets; the SDK owner
-performs TLS/socket cleanup. Every response closes its session.
+64-byte URI and 3105-byte body limits, a five-second handshake timeout, and a
+three-second post-handshake header deadline. Body reception checks a two-second
+deadline; native socket reads/writes also have two-second waits. The lifecycle
+owner enforces a twenty-second total post-handshake session limit at 250 ms
+intervals, including slow header senders. It shuts down overdue sockets; the SDK
+owner performs TLS/socket cleanup. Every response closes its session.
 
 Snapshot acquisition allows six seconds and image sending allows eight seconds.
 Packets contain at most 1024 image bytes. Windows requests have a twenty-second

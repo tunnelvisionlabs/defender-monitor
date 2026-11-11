@@ -1,5 +1,6 @@
 #include "fake_inspection.h"
 #include "inspect_service.h"
+#include "monitor_calibration.h"
 #include "freertos/FreeRTOS.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -8,6 +9,9 @@
 int64_t fake_inspection_now, fake_inspection_age;
 bool fake_inspection_publish, fake_inspection_malformed;
 uint32_t fake_inspection_revision;
+unsigned fake_inspection_calibration_calls;
+size_t fake_inspection_calibration_length;
+uint8_t fake_inspection_calibration_input[3072];
 void (*fake_inspection_wait_hook)(void);
 static monitor_camera_status_t capture;
 static uint8_t pixels[MONITOR_CAMERA_FRAME_BYTES];
@@ -17,6 +21,7 @@ void fake_inspection_reset(void)
     fake_inspection_now = 10000000; fake_inspection_age = 1000;
     fake_inspection_publish = true; fake_inspection_revision = 1;
     capture.ready = true; capture.frames_delivered = 1;
+    capture.controls_valid = true; capture.controls_revision = 1;
     memset(capture.boot_id, 0x11, sizeof(capture.boot_id));
 }
 int64_t esp_timer_get_time(void) { return fake_inspection_now; }
@@ -32,6 +37,19 @@ size_t inspect_device_info(char *output, size_t capacity)
     static const char facts[] = "{\"fictional_sdk_facts\":true}";
     assert(capacity > sizeof(facts)); memcpy(output, facts, sizeof(facts)); return sizeof(facts) - 1;
 }
+size_t monitor_calibration_request_guarded(monitor_calibration_command_t command, const char *input,
+                                           size_t length, char *output, size_t capacity, uint32_t access_revision)
+{
+    (void)command;
+    assert(access_revision == fake_inspection_revision);
+    ++fake_inspection_calibration_calls;
+    assert(length <= sizeof(fake_inspection_calibration_input));
+    fake_inspection_calibration_length = length;
+    memcpy(fake_inspection_calibration_input, input, length);
+    static const char reply[] = "{\"confirmed\":true,\"accepted\":true}";
+    assert(capacity >= sizeof(reply)); memcpy(output, reply, sizeof(reply));
+    return sizeof(reply) - 1;
+}
 void vTaskDelay(unsigned ticks)
 {
     fake_inspection_now += (int64_t)ticks * 1000;
@@ -45,6 +63,7 @@ void vTaskDelay(unsigned ticks)
     monitor_camera_frame_t frame = {.data = pixels, .length = sizeof(pixels), .width = 320, .height = 240,
         .sequence = capture.frames_delivered, .capture_started_us = fake_inspection_now - fake_inspection_age,
         .delivered_us = fake_inspection_now, .format = MONITOR_CAMERA_RGB565};
+    frame.controls_revision = capture.controls_revision;
     memcpy(frame.boot_id, capture.boot_id, sizeof(frame.boot_id));
     if (fake_inspection_malformed) frame.length = 1;
     inspect_service_publish(&frame);

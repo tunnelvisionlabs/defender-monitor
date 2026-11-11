@@ -18,16 +18,23 @@ Camera-only cold startup and five-minute camera-only and combined-driver trials
 pass on the supplied assembly. Combined cold-start diagnostics also pass after
 the orientation/color correction. The owner confirms upright, unmirrored
 UI/camera output and correct colors with USB pointing down on the current build.
-The proposed lens-to-panel target is 39–42 mm. Clean panel behavior is an
-owner-accepted design assumption based on desk testing; the initial shielded
-trial has not been performed. Final optical/enclosed checks remain planned. The
-current native camera/preview/settings/Wi-Fi tests pass. See
+The proposed lens-to-panel target is 39–42 mm. Initial mounted lights-out
+testing showed clipped characters and halos with automatic exposure/gain
+enabled; manual tuning now produces distinct strokes in the sampled scene. Final
+optical/enclosed checks remain planned. The current native
+camera/preview/settings/Wi-Fi tests pass. See
 [preview and optical measurements](docs/preview-and-optics.md).
 
-Calibration, recognition, touch behavior, MQTT publishing, and mount geometry
-are not implemented. There is no installable Home Assistant custom integration.
-See [camera capture](docs/camera-capture.md) for the implemented contract,
-bring-up targets, and remaining hardware checks.
+[Wi-Fi calibration](docs/calibration.md) now implements manual camera controls,
+validated panel profiles, per-segment alignment outlines, and durable
+save/reload. Remote application, saved readback, and independent cold-start
+reload pass on the current carrier. The provisional profile marks observed
+segments and keeps unobserved geometry unknown.
+
+Recognition, touch behavior, MQTT publishing, and mount geometry are not
+implemented. There is no installable Home Assistant custom integration. See
+[camera capture](docs/camera-capture.md) for the implemented contract, bring-up
+targets, and remaining hardware checks.
 
 The build also produces validated [USB/OTA bundles](docs/firmware-bundles.md)
 with an OTA-ready flash layout and exact running-build identity. Wireless

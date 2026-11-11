@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import sys
 import tempfile
@@ -61,6 +62,15 @@ class FirmwareBundleTests(unittest.TestCase):
         actual = {r["offset"]: (self.root / r["file"]).read_bytes()
                   for r in self.manifest["usb"]["images"]}
         self.assertEqual(expected, actual)
+
+    def test_bundled_calibration_keeps_private_files_beside_bundle(self):
+        tool = runpy.run_path(str(self.root / "calibrate_monitor.py"))
+        destination = self.root / "local" / "calibration.json"
+        args = tool["parser"]().parse_args(["--port", "COM42", "--profile",
+            self.manifest["build"]["contract"]["hardware_profile"],
+            "template", "--output", str(destination)])
+        tool["save_json"](args.output, {"geometry": "fictional-carrier"}, args.private_root)
+        self.assertEqual(json.loads(destination.read_text()), {"geometry": "fictional-carrier"})
 
     def test_measured_application_fits_both_slots_and_data_is_separate(self):
         slots = [p for p in self.manifest["partitions"] if p["type"] == 0]

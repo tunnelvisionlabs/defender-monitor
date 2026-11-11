@@ -244,6 +244,23 @@ provisional. Revisit the assumption if artifacts appear and during the already
 planned printed-shroud and integrated optical trials. The worksheet below
 remains available for those observations.
 
+### Mounted dark-scene observation: 2026-11-11
+
+With room lights out, the owner reports large character halos as the camera
+automatically brightens the scene. Authenticated snapshots also show clipped
+characters and a bright LED; driver state reports automatic exposure and gain
+enabled. This is contrary evidence to the earlier clean-optics assumption.
+Explicit manual exposure/gain controls, with the applicable automatic loops
+disabled, must be tuned and saved with calibration. Exposure is a plausible
+contributor, not proof that every halo is electronic rather than optical. Check
+the final shrouded image, stroke separation, and LED visibility after tuning. At
+that observation the installed firmware had inspection/readback but no
+camera-setting writes. The new [calibration workflow](calibration.md) adds
+manual controls and segment alignment views. Subsequent manual tuning produced
+distinct strokes in sampled dark images, and profile application/save/cold
+reload passed on the current carrier. See that guide for the exact evidence and
+limits. Final shrouded optics and refit repeatability remain unverified.
+
 ## Bench acceptance procedure and remaining checks
 
 1. Install the exact built image on an authorized target. Confirm native

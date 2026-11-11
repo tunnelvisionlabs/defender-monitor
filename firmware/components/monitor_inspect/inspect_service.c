@@ -6,6 +6,21 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "monitor_calibration.h"
+
+bool inspect_service_calibration(uint8_t operation, uint32_t id,
+                                  const uint8_t *input, size_t length,
+                                  inspect_sink_t sink, void *context,
+                                  uint8_t scratch[INSPECT_PAYLOAD_MAX], uint32_t access_revision)
+{
+    if (operation < INSPECT_CAL_STATUS || operation > INSPECT_CAL_SAVED) return false;
+    const size_t count = monitor_calibration_request_guarded(
+        (monitor_calibration_command_t)(operation - INSPECT_CAL_STATUS),
+        (const char *)input, length, (char *)scratch, INSPECT_PAYLOAD_MAX, access_revision);
+    sink(context, INSPECT_RESPONSE, operation, count == 0 ? INSPECT_NOT_READY : INSPECT_OK,
+         id, scratch, count);
+    return true;
+}
 
 typedef enum { FREE, REQUESTED, COPYING, READY, SENDING, CANCELLED } image_state_t;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -81,7 +96,7 @@ void inspect_service_respond(uint8_t operation, uint32_t id, inspect_sink_t sink
         return;
     }
     portENTER_CRITICAL(&s_lock);
-    const bool ready = s_image != NULL && s_capture.ready;
+    const bool ready = s_image != NULL && s_capture.ready && s_capture.controls_valid;
     const bool requested = ready && s_state == FREE;
     if (requested) { s_state = REQUESTED; s_after_sequence = s_capture.frames_delivered; }
     portEXIT_CRITICAL(&s_lock);
@@ -112,8 +127,8 @@ void inspect_service_respond(uint8_t operation, uint32_t id, inspect_sink_t sink
         "{\"boot_id\":\"%s\",\"sequence\":%" PRIu64 ",\"source_us\":%" PRId64 ","
         "\"delivered_us\":%" PRId64 ",\"transfer_started_us\":%" PRId64 ","
         "\"width\":320,\"height\":240,\"format\":\"rgb565-msb\",\"bytes\":%u,"
-        "\"coordinates\":\"native-sensor\"}", boot, frame.sequence, frame.capture_started_us,
-        frame.delivered_us, started, (unsigned)MONITOR_CAMERA_FRAME_BYTES);
+        "\"coordinates\":\"native-sensor\",\"camera_revision\":%u}", boot, frame.sequence, frame.capture_started_us,
+        frame.delivered_us, started, (unsigned)MONITOR_CAMERA_FRAME_BYTES, (unsigned)frame.controls_revision);
     bool ok = length > 0 && (size_t)length < INSPECT_PAYLOAD_MAX &&
               frame.capture_started_us > 0 && frame.capture_started_us <= started &&
               started - frame.capture_started_us <= MONITOR_CAMERA_MAX_AGE_US;

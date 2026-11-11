@@ -299,6 +299,70 @@ int main(int argc, char **argv)
         CHECK(status().state == MONITOR_PREVIEW_STALE);
         CHECK(fake_preview_pixel(100, 100) == 0);
         CHECK(status().last_rendered_capture_us == observed);
+    } else if (strcmp(scenario, "alignment_crop_preserves_orientation_and_expected_outline") == 0) {
+        start();
+        const monitor_panel_rect_t box = {100, 60, 40, 40};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "ALIGN DIGIT 1") == ESP_OK);
+        /* Crop is [87,47,66,66], uniformly scaled to 144x144 and centered.
+         * The expected native box maps to preview [52..139,28..115]. */
+        source_pixel(152, 47, 0x1234); source_pixel(87, 47, 0x5678);
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(48, 48) == 0x1234);
+        CHECK(fake_preview_pixel(191, 48) == 0x5678);
+        CHECK(fake_preview_pixel(24 + 52, 48 + 28) == 0xffe0);
+        CHECK(fake_preview_pixel(24 + 139, 48 + 115) == 0xffe0);
+        CHECK(fake_preview_pixel(24, 100) == 0); /* Letterbox, not stretched pixels. */
+        complete(); CHECK(status().last_rendered_sequence == 1);
+    } else if (strcmp(scenario, "segment_outlines_follow_slanted_edges_and_native_reflection") == 0) {
+        start();
+        const monitor_panel_rect_t box = {100, 60, 40, 40};
+        monitor_panel_segments_t segments = {.present = 1, .segment[0].corner = {{104,64},{128,68},{126,74},{102,70}}};
+        CHECK(monitor_preview_set_alignment(&box, &segments, "ALIGN DIGIT 1") == ESP_OK);
+        memset(&segments, 0xff, sizeof(segments)); /* The view owns its geometry. */
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(153, 86) == 0xffe0);
+        CHECK(fake_preview_pixel(101, 94) == 0xffe0);
+        CHECK(fake_preview_pixel(105, 108) == 0xffe0);
+        CHECK(fake_preview_pixel(158, 99) == 0xffe0);
+        CHECK(fake_preview_pixel(127, 90) == 0xffe0); /* Sloping top edge, not a bounding box. */
+        CHECK(fake_preview_pixel(76, 76) == 0x5a5a);
+        fake_preview.now_us += MONITOR_PREVIEW_MAX_AGE_US + 1;
+        complete(); CHECK(status().state == MONITOR_PREVIEW_STALE);
+        CHECK(fake_preview_pixel(127, 90) == 0);
+    } else if (strcmp(scenario, "invalid_segment_shapes_preserve_current_view") == 0) {
+        start(); const monitor_panel_rect_t box = {100, 60, 40, 40};
+        monitor_panel_segments_t segments = {.present = 1, .segment[0].corner = {{104,64},{128,68},{126,74},{102,70}}};
+        CHECK(monitor_preview_set_alignment(&box, &segments, "ALIGN DIGIT 1") == ESP_OK);
+        segments.segment[0].corner[2].x = UINT16_MAX;
+        CHECK(monitor_preview_set_alignment(&box, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        segments.segment[0].corner[2].x = 126;
+        segments.segment[1] = segments.segment[0]; segments.present = 3;
+        CHECK(monitor_preview_set_alignment(&box, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        segments.present = 128;
+        CHECK(monitor_preview_set_alignment(&box, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        CHECK(monitor_preview_set_alignment(NULL, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        submit(); monitor_preview_step(); CHECK(fake_preview_pixel(153, 86) == 0xffe0);
+    } else if (strcmp(scenario, "alignment_changes_wait_for_new_pixels_and_preserve_dma") == 0) {
+        start(); submit(); monitor_preview_step();
+        const monitor_panel_rect_t box = {100, 60, 40, 40};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "ALIGN DIGIT 1") == ESP_OK);
+        fake_preview_verify_dma_ownership(); complete();
+        fake_preview.now_us += MONITOR_PREVIEW_MAX_AGE_US + 1;
+        monitor_preview_step(); CHECK(status().state == MONITOR_PREVIEW_WAITING);
+        CHECK(fake_preview_pixel(76, 76) == 0);
+        complete(); fake_preview.now_us += 10000; prepare(2); submit();
+        monitor_preview_step(); fake_preview_verify_dma_ownership();
+        CHECK(status().state == MONITOR_PREVIEW_WAITING);
+        complete(); CHECK(status().state == MONITOR_PREVIEW_LIVE);
+        CHECK(fake_preview_pixel(76, 76) == 0xffe0);
+    } else if (strcmp(scenario, "invalid_alignment_region_preserves_existing_view") == 0) {
+        start();
+        monitor_panel_rect_t box = {319, 0, 4, 4};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "INVALID") == ESP_ERR_INVALID_ARG);
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(24, 48) == 0x5a5a);
+        CHECK(monitor_preview_set_alignment(NULL, NULL, NULL) == ESP_OK);
+        fake_preview_verify_dma_ownership();
     } else if (strcmp(scenario, "invalid_api_calls_preserve_initialized_preview") == 0) {
         start();
         CHECK(monitor_preview_init() == ESP_ERR_INVALID_STATE);

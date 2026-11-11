@@ -91,6 +91,9 @@ static void handle_request(void)
         inspect_service_respond(INSPECT_INFO, s_rx_packet.request_id, usb_sink, NULL, s_tx_packet.payload);
     } else if (s_rx_packet.operation == INSPECT_IMAGE && s_rx_packet.length == 0) {
         inspect_service_respond(INSPECT_IMAGE, s_rx_packet.request_id, usb_sink, NULL, s_tx_packet.payload);
+    } else if (inspect_service_calibration(s_rx_packet.operation, s_rx_packet.request_id,
+                 s_rx_packet.payload, s_rx_packet.length, usb_sink, NULL, s_tx_packet.payload, 0)) {
+        /* Complete calibration commands use the same owner-task path as HTTPS. */
     } else if (s_rx_packet.operation == INSPECT_RECONNECT && s_rx_packet.length == 0) {
         monitor_wifi_request_reconnect();
         send_packet(INSPECT_RESPONSE, INSPECT_RECONNECT, INSPECT_OK, s_rx_packet.request_id, NULL, 0);

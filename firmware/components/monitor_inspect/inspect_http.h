@@ -3,7 +3,7 @@
 #include "monitor_settings.h"
 
 #define INSPECT_HTTP_PATH "/api/v1/inspect"
-#define INSPECT_HTTP_BODY_MAX 64U
+#define INSPECT_HTTP_BODY_MAX (INSPECT_WIRE_MAX + 1U)
 
 /* Private native-HTTP boundary, also used by controlled host peers. Every
  * callback is synchronous, owns no camera lease, and must honor its deadline.

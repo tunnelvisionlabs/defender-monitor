@@ -12,6 +12,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "monitor_camera.h"
+#include "monitor_calibration.h"
+#include "cJSON.h"
 #include "monitor_build.h"
 #include "monitor_inspect.h"
 #include "monitor_preview.h"
@@ -25,6 +27,11 @@
 
 static const char *TAG = "monitor";
 static TaskHandle_t s_preview_task;
+
+static void *json_allocate(size_t size)
+{
+    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
 
 static void wifi_task(void *argument)
 {
@@ -81,6 +88,11 @@ static void report_startup(void)
 void app_main(void)
 {
     report_startup();
+    /* Install once before any JSON consumer/task. The measured TLS/DMA margin
+     * is small; bounded profile/settings JSON belongs in PSRAM, not internal
+     * DMA-capable memory. heap_caps_free also accepts ordinary heap pointers. */
+    cJSON_Hooks json_hooks = {.malloc_fn = json_allocate, .free_fn = heap_caps_free};
+    cJSON_InitHooks(&json_hooks);
     const esp_err_t init_error = monitor_camera_init();
     monitor_camera_status_t status;
     monitor_camera_get_status(&status);
@@ -108,6 +120,7 @@ void app_main(void)
     ESP_LOGI(TAG, "capture_target=%ux%u RGB565 buffers=1 max_frame_age_us=%" PRId64,
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
     monitor_settings_init();
+    monitor_calibration_init();
     monitor_preview_set_network("WIFI FAILED", "NOT STARTED");
     if (xTaskCreate(wifi_task, "network", 6144, NULL, 2, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Wi-Fi task allocation failed; local monitoring and USB remain available");
@@ -122,9 +135,11 @@ void app_main(void)
     int64_t previous_report_us = esp_timer_get_time();
     uint64_t previous_frames = 0;
     for (;;) {
+        monitor_calibration_step();
         monitor_camera_frame_t frame = {0};
         const esp_err_t error = init_error == ESP_OK ? monitor_camera_acquire(&frame) : init_error;
         if (error == ESP_OK) {
+            monitor_calibration_observe(&frame);
             if (preview_enabled) {
                 const esp_err_t submit_error = monitor_preview_submit(&frame);
                 if (submit_error != ESP_OK) {
@@ -141,6 +156,7 @@ void app_main(void)
                 return;
             }
         } else {
+            monitor_calibration_observe(NULL);
             monitor_inspect_publish(NULL);
             if (preview_enabled) monitor_preview_capture_failed(error);
             if (init_error == ESP_OK) {

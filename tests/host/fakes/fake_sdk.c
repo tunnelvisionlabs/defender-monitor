@@ -6,6 +6,59 @@
 
 fake_sdk_t fake_sdk;
 
+static bool control_fails(void)
+{
+    ++fake_sdk.control_calls;
+    return fake_sdk.fail_all_controls || fake_sdk.control_calls == fake_sdk.fail_control_call;
+}
+static int set_exposure(sensor_t *sensor, int value)
+{
+    if (control_fails()) return -1;
+    fake_sdk.manual_register = (fake_sdk.manual_register & ~1) | (value ? 0 : 1);
+    sensor->status.aec = value; return 0;
+}
+static int set_gain(sensor_t *sensor, int value)
+{
+    if (control_fails()) return -1;
+    fake_sdk.manual_register = (fake_sdk.manual_register & ~2) | (value ? 0 : 2);
+    sensor->status.agc = value; return 0;
+}
+static int set_exposure_value(sensor_t *sensor, int value)
+{
+    if (control_fails()) return -1;
+    if (value > fake_sdk.exposure_limit) value = fake_sdk.exposure_limit;
+    fake_sdk.exposure_register = value << 4;
+    sensor->status.aec_value = value; return 0;
+}
+static int set_gain_value(sensor_t *sensor, int value)
+{
+    if (control_fails()) return -1;
+    if (value < 0) value = 0;
+    if (value > 64) value = 64;
+    fake_sdk.gain_register = value == 0 ? 0 : (value << 4) - 1;
+    sensor->status.agc_gain = value; return 0;
+}
+static int set_white_balance(sensor_t *sensor, int value)
+{
+    if (control_fails()) return -1;
+    fake_sdk.wb_register = value ? 1 : 0;
+    sensor->status.awb = value; return 0;
+}
+static int get_register(sensor_t *sensor, int reg, int mask)
+{
+    (void)sensor;
+    int value;
+    switch (reg) {
+    case 0x380e: value = fake_sdk.exposure_limit; break;
+    case 0x3503: value = fake_sdk.manual_register; break;
+    case 0x3500: value = fake_sdk.exposure_register ^ (fake_sdk.corrupt_manual_readback ? 16 : 0); break;
+    case 0x350a: value = fake_sdk.gain_register; break;
+    case 0x5001: value = fake_sdk.wb_register; break;
+    default: abort();
+    }
+    return value < 0 ? value : value & mask;
+}
+
 static void require(bool condition, const char *message)
 {
     if (!condition) {
@@ -34,6 +87,16 @@ void fake_sdk_reset(void)
     memset(&fake_sdk, 0, sizeof(fake_sdk));
     fake_sdk.psram = true;
     fake_sdk.sensor.id.PID = OV3660_PID;
+    fake_sdk.exposure_limit = 1000;
+    fake_sdk.sensor.status.aec = fake_sdk.sensor.status.agc = fake_sdk.sensor.status.awb = 1;
+    fake_sdk.sensor.status.aec_value = 120; fake_sdk.sensor.status.agc_gain = 1;
+    fake_sdk.exposure_register = 120 << 4; fake_sdk.gain_register = 15; fake_sdk.wb_register = 1;
+    fake_sdk.sensor.set_exposure_ctrl = set_exposure;
+    fake_sdk.sensor.set_gain_ctrl = set_gain;
+    fake_sdk.sensor.set_aec_value = set_exposure_value;
+    fake_sdk.sensor.set_agc_gain = set_gain_value;
+    fake_sdk.sensor.set_whitebal = set_white_balance;
+    fake_sdk.sensor.get_reg = get_register;
     fake_sdk.now_us = INT64_C(2000000);
     fake_sdk_prepare_frame(fake_sdk.now_us - 1000);
 }

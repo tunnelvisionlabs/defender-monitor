@@ -32,6 +32,11 @@ else()
 endif()
 
 set(camera_scenarios
+    controls_validate_before_writes_and_reject_live_leases
+    manual_controls_exclude_old_and_settling_sources
+    partial_control_failure_restores_prior_modes
+    manual_register_mismatch_does_not_confirm_application
+    failed_control_restore_blocks_capture_until_repaired
     settings_require_initialized_camera
     settings_report_cached_controls_without_acquiring
     uninitialized_has_no_frame
@@ -87,6 +92,11 @@ else()
     target_compile_options(preview_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(preview_scenarios
+    segment_outlines_follow_slanted_edges_and_native_reflection
+    invalid_segment_shapes_preserve_current_view
+    alignment_crop_preserves_orientation_and_expected_outline
+    alignment_changes_wait_for_new_pixels_and_preserve_dma
+    invalid_alignment_region_preserves_existing_view
     uninitialized_does_not_draw_or_borrow
     allocation_failure_releases_fixed_pool
     canvas_allocation_failure_releases_fixed_pool
@@ -214,7 +224,8 @@ add_executable(inspection_service_tests "${inspect_component}/inspect_service.c"
     "${inspect_component}/inspect_http.c" "${inspect_component}/inspect_protocol.c"
     inspection_service_tests.c fakes/fake_inspection.c)
 target_include_directories(inspection_service_tests PRIVATE "${inspect_component}"
-    "${camera_component}/include" "${settings_component}/include" fakes)
+    "${camera_component}/include" "${settings_component}/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_calibration/include" fakes)
 set_target_properties(inspection_service_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 if(MSVC)
     target_compile_options(inspection_service_tests PRIVATE /W4 /WX)
@@ -222,6 +233,9 @@ else()
     target_compile_options(inspection_service_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(inspection_scenarios
+    authorized_calibration_payload_reaches_shared_owner_path
+    unauthorized_calibration_payload_is_not_read_or_applied
+    truncated_calibration_payload_cannot_reach_owner
     snapshot_copy_survives_camera_buffer_reuse
     conflicting_transports_cannot_acquire_another_snapshot
     interrupted_writer_releases_snapshot_for_new_request
@@ -239,4 +253,50 @@ set(inspection_scenarios
     lost_connection_before_request_cannot_acquire_a_snapshot)
 foreach(scenario IN LISTS inspection_scenarios)
     add_test(NAME "inspection_service.${scenario}" COMMAND inspection_service_tests "${scenario}")
+endforeach()
+
+set(calibration_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_calibration")
+add_executable(calibration_tests
+    "${calibration_component}/calibration_profile.c" "${calibration_component}/monitor_calibration.c"
+    "${camera_component}/monitor_camera.c" "${MONITOR_IDF_PATH}/components/json/cJSON/cJSON.c"
+    calibration_tests.c fakes/fake_calibration.c fakes/fake_sdk.c)
+target_include_directories(calibration_tests PRIVATE "${calibration_component}/include" "${calibration_component}"
+    "${settings_component}/include"
+    "${camera_component}/include" "${preview_component}/include" fakes
+    "${camera_driver}/driver/include" "${camera_driver}/conversions/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../firmware/managed_components/espressif__esp_jpeg/include"
+    "${MONITOR_IDF_PATH}/components/json/cJSON")
+set_target_properties(calibration_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(calibration_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(calibration_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+set(calibration_scenarios
+    segment_geometry_round_trips_saves_and_selects_outlines
+    segment_profile_reloads_after_boot
+    invalid_segment_geometry_preserves_the_active_profile
+    unknown_segment_geometry_remains_unknown
+    pending_work_cannot_look_like_final_applied_or_durable_state
+    pairing_revocation_prevents_a_queued_network_mutation
+    undersized_reply_buffer_cannot_start_a_mutation
+    profile_for_other_device_is_rejected_before_camera_io
+    incompatible_saved_image_context_is_not_applied
+    foreign_stale_or_wrong_generation_frames_cannot_confirm_profile
+    manual_tuning_invalidates_alignment_and_preserves_saved_profile
+    unconfigured_status_exposes_limits_without_storage_writes
+    profile_application_and_alignment_use_confirmed_frames
+    invalid_replacement_preserves_the_active_profile
+    wrong_boot_or_revision_cannot_change_controls
+    failed_camera_apply_preserves_profile_and_reconfirms_restore
+    save_commits_and_reads_back_one_complete_record
+    failed_save_preserves_confirmed_state_and_blocks_retry
+    saved_profile_waits_for_current_frame_after_boot
+    corrupt_saved_data_cannot_be_silently_replaced
+    storage_initialization_error_does_not_block_volatile_calibration
+    expired_queued_request_has_no_camera_or_storage_side_effects
+    another_caller_cannot_steal_a_completed_reply
+    invalid_json_shapes_and_regions_preserve_output)
+foreach(scenario IN LISTS calibration_scenarios)
+    add_test(NAME "calibration.${scenario}" COMMAND calibration_tests "${scenario}")
 endforeach()

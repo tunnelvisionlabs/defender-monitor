@@ -110,13 +110,15 @@ class Connection:
         raw = wire[1:] if wire.startswith(b"\0") else wire
         try:
             packet = usb.decode(raw[:-1]) if raw.endswith(b"\0") else None
-            if (len(wire) > 64 or packet is None or packet.kind != usb.REQUEST or
-                    packet.status != 0 or packet.payload or packet.operation not in (usb.INFO, usb.IMAGE)):
-                raise usb.InspectionError("Wi-Fi endpoint supports bounded inspection requests only")
+            if (len(wire) > usb.MAX_WIRE + 1 or packet is None or packet.kind != usb.REQUEST or
+                    packet.status != 0 or
+                    not ((packet.operation in (usb.INFO, usb.IMAGE) and not packet.payload) or
+                         (usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED and len(packet.payload) <= usb.CAL_JSON_MAX))):
+                raise usb.InspectionError("Wi-Fi endpoint supports bounded inspection/calibration requests only")
             self.deadline = self.clock() + 20
             self.received = 0
             self.allow_eof = False
-            self.limit = usb.MAX_WIRE + 1 if packet.operation == usb.INFO else 170000
+            self.limit = 170000 if packet.operation == usb.IMAGE else usb.MAX_WIRE + 1
             self.connection = VerifiedConnection(self.address, self.port, self.owner)
             self.connection.connect()
             self.connection.sock.settimeout(min(8, max(0.001, self.deadline - self.clock())))
