@@ -207,6 +207,15 @@ esp_err_t monitor_preview_submit(const monitor_camera_frame_t *frame)
      */
     unsigned width = MONITOR_PREVIEW_WIDTH, height = crop.height * width / crop.width;
     if (height > MONITOR_PREVIEW_HEIGHT) { height = MONITOR_PREVIEW_HEIGHT; width = crop.width * height / crop.height; }
+    if (alignment && crop.width <= MONITOR_PREVIEW_WIDTH && crop.height <= MONITOR_PREVIEW_HEIGHT) {
+        /* Whole-source-pixel blocks make focus easier to judge. Keep the full
+         * contextual crop, centered, rather than filling the viewport with
+         * alternating block widths at a fractional magnification. Oversized
+         * crops still use the bounded nearest-neighbor reduction above. */
+        unsigned zoom = MONITOR_PREVIEW_WIDTH / crop.width;
+        if (zoom > MONITOR_PREVIEW_HEIGHT / crop.height) zoom = MONITOR_PREVIEW_HEIGHT / crop.height;
+        width = crop.width * zoom; height = crop.height * zoom;
+    }
     const unsigned dx = (MONITOR_PREVIEW_WIDTH - width) / 2, dy = (MONITOR_PREVIEW_HEIGHT - height) / 2;
     if (width != MONITOR_PREVIEW_WIDTH || height != MONITOR_PREVIEW_HEIGHT) memset(slot->pixels, 0, IMAGE_BYTES);
     for (unsigned y = 0; y < height; ++y) {

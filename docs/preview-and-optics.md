@@ -22,6 +22,13 @@ source frame or select calibrated crops. Small segments that disappear in the
 preview might still be present in the source; preview readability cannot
 establish recognition accuracy.
 
+Calibration alignment views enlarge the selected contextual crop with the
+largest whole-number zoom that fits the same 192 × 144 area. Each source pixel
+becomes an equally sized block, without blending colors, so focus can be judged
+from the actual captured pixels. Black margins center the crop. Crops too large
+to fit at 1× use nearest-neighbor reduction instead. Expected region/segment
+outlines use the same transform; calibration coordinates are unchanged.
+
 The screen has an `UP` marker, `L`/`R` markers, a frame number, and source age
 at draw preparation in milliseconds. A bottom strip contains red, green, and
 blue in that order, with white `R`, `G`, and `B` labels identifying the intended

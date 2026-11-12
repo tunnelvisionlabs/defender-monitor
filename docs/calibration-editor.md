@@ -68,7 +68,9 @@ not needed to operate the editor.
    unobserved bars are never filled automatically.
 5. Use **Undo edit** to reverse a draft edit. Escape cancels an in-progress
    marking or drag. **Image scale** offers a complete fitted view or larger
-   pixel scales; larger images can scroll within their frame.
+   2×/3× pixel scales; larger images can scroll within their frame. Snapshots
+   use crisp, unsmoothed pixel edges at every scale, including fractional Fit
+   sizes. Changing scale preserves the captured image, outlines, and draft.
 
 Refreshing compatible imagery preserves draft geometry and undo history. Regions
 must fit inside 320 × 240, remain separate, and keep digit reading order.

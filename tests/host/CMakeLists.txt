@@ -95,6 +95,9 @@ set(preview_scenarios
     segment_outlines_follow_slanted_edges_and_native_reflection
     invalid_segment_shapes_preserve_current_view
     alignment_crop_preserves_orientation_and_expected_outline
+    alignment_integer_zoom_keeps_equal_unblended_pixel_blocks
+    alignment_odd_zoom_keeps_equal_unblended_pixel_blocks
+    oversized_alignment_reduces_without_blending_or_clipping
     alignment_changes_wait_for_new_pixels_and_preserve_dma
     invalid_alignment_region_preserves_existing_view
     uninitialized_does_not_draw_or_borrow

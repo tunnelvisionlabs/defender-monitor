@@ -98,9 +98,11 @@ void monitor_preview_set_network(const char *state, const char *detail);
 /** Camera-owner task only, between submissions. NULL target disables alignment;
  * otherwise target is a validated native 320x240 rectangle (minimum 4x4), and
  * title is a borrowed label copied to 24 characters. Crop with context, preserve
- * aspect ratio, reflect X for USB down, and draw expected segment quadrilaterals
- * when supplied, otherwise a region rectangle. Segments are copied; only set
- * bits are drawn. Quads must be strictly convex, disjoint inside the target,
+ * aspect ratio, and enlarge by the largest whole-number zoom that fits the
+ * preview. Center the crop with black margins; oversized crops are reduced by
+ * nearest neighbor. Reflect X for USB down and draw expected segment
+ * quadrilaterals when supplied, otherwise a region rectangle. Segments are
+ * copied; only set bits are drawn. Quads must be strictly convex, disjoint inside the target,
  * and use native pixel centers. No unlit-segment geometry is inferred here.
  * Clears queued images when changing the view; never alters an in-flight DMA
  * canvas or source freshness. The overlay is guidance, not alignment scoring.

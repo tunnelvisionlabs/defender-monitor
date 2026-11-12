@@ -102,6 +102,8 @@ canvas {
   touch-action: none;
   cursor: crosshair;
   image-rendering: pixelated;
+  /* Unlike pixelated, crisp-edges does not blend the final fractional CSS scale. */
+  image-rendering: crisp-edges;
 }
 canvas:focus-visible {
   outline: 3px solid #168f7c;
