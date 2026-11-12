@@ -22,7 +22,9 @@ reload pass on the current carrier. The provisional profile marks observed
 segments and keeps unobserved geometry unknown. The
 [browser calibration editor](docs/calibration-editor.md) adds snapshot overlays,
 draggable segment corners, camera tuning, and explicit Apply/Save through a
-local Windows helper. Its physical acceptance remains pending. Editable
+local Windows helper. Mounted-panel trials passed remote editing, display
+alignment, dark-room OFF imaging, and saved-profile reload with the helper
+closed. Editable
 [mounting fit coupons and a carrier prototype](hardware/mount/README.md) include
 measured fit results and printing instructions.
 
@@ -30,14 +32,18 @@ The build produces validated [USB/OTA bundles](docs/firmware-bundles.md) with an
 OTA-ready flash layout and exact running-build identity. A
 [Windows USB installer](docs/firmware-installation.md) validates targets and
 write plans, preserves declared data regions, and confirms local startup.
-[USB recovery procedures and test artifacts](docs/firmware-recovery.md) are
-prepared; physical recovery acceptance is not complete.
+[USB recovery trials](docs/firmware-recovery.md) passed manual ROM entry,
+recovery from an unavailable application and interrupted installation, and cold
+startup with retained settings, calibration, and pairing.
 
 [Authenticated OTA staging](docs/ota-staging.md) transfers and verifies an
 application in the inactive slot using a temporary Windows HTTPS source.
 [Activation and startup rollback](docs/ota-updates.md) select a verified stage,
-confirm local health, and recover a failed candidate. Physical OTA acceptance
-remains pending for the planned USB visit.
+confirm local health, and recover a failed candidate. Physical trials passed
+updates in both slots, rejection and automatic rollback, retained setup, and an
+in-place wireless update at the Defender on independent USB power. Final
+shrouded optics, service access, radio performance, power and thermal margins,
+and combined recognition/MQTT workloads remain unverified.
 
 [USB inspection](docs/usb-inspection.md) exposes exact build/camera/progress
 information and owner-requested private images through a bounded local protocol.
