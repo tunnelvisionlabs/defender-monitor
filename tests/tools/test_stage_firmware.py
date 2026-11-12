@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -38,15 +39,21 @@ class Device:
         self.drop_stage = self.change_boot = self.fail_transfer = False
         self.malformed = False
         self.drop_status = 0
+        self.supports_upload = self.drop_upload = self.reject_upload = False
+        self.uploads = 0
+        self.upload_pending = False
+        self.upload_reply = {}
 
     def handle(self, operation, payload):
         if operation == usb.OTA_STATUS and self.pending is not None and self.drop_status:
             self.drop_status -= 1
             return None
-        if operation == usb.OTA_STAGE:
+        if operation in (usb.OTA_STAGE, usb.OTA_STAGE_UPLOAD):
             value = json.loads(payload)
             self.commands.append((operation, value))
             self.pending = value
+            self.upload_pending = operation == usb.OTA_STAGE_UPLOAD
+            self.upload_claimed = False
             self.state.update(state="queued", request_id=value["request_id"], generation=1,
                               candidate_elf_sha256=value["candidate"]["elf_sha256"], size=value["candidate"]["size"])
             if self.drop_stage:
@@ -54,7 +61,7 @@ class Device:
         elif operation == usb.OTA_CANCEL:
             self.commands.append((operation, json.loads(payload)))
             self.state.update(state="cancelled", generation=self.state["generation"] + 1)
-        elif self.pending is not None:
+        elif self.pending is not None and not self.upload_pending:
             if self.change_boot:
                 return dict(self.state, boot_id="ff" * 16)
             if self.fail_transfer:
@@ -77,6 +84,21 @@ class Device:
             return dict(self.state, received=self.state["size"] + 1)
         return copy.deepcopy(self.state)
 
+    def upload(self, request_id, image):
+        self.uploads += 1
+        self.commands.append(("upload", request_id))
+        if self.pending is None or request_id != self.state["request_id"] or self.upload_claimed:
+            return dict(self.state, accepted=False, reason="wrong_upload_session")
+        self.upload_claimed = True
+        self.image = image
+        candidate = self.pending["candidate"]
+        valid = (not self.reject_upload and len(image) == candidate["size"] and
+                 hashlib.sha256(image).hexdigest() == candidate["sha256"])
+        self.state.update(state="staged" if valid else "failed", received=len(image),
+                          error="none" if valid else "image_length_or_digest")
+        self.pending = None
+        return None if self.drop_upload else dict(copy.deepcopy(self.state), **self.upload_reply)
+
 
 class StagingTests(unittest.TestCase):
     @classmethod
@@ -97,11 +119,126 @@ class StagingTests(unittest.TestCase):
         self.peer = Peer(self.device_access, self.owner, ota=self.device)
         self.addCleanup(self.peer.close)
         connection = network.Connection("127.0.0.1", self.owner, self.peer.port)
+        self.connection = connection
         self.addCleanup(connection.close)
         self.client = usb.Client(connection, usb.PROFILE)
 
     def stage(self):
         return staging.stage(self.client, self.root, "127.0.0.1", self.private, sleep=lambda _: None)
+
+    def upload(self, **kwargs):
+        self.device.supports_upload = True
+        return staging.stage(self.client, self.root, private_root=self.private, **kwargs)
+
+    def test_upload_stages_exact_image_without_bind_listener_or_private_source_keys(self):
+        events = []
+        # The real TLS peer already exists. The operator must open no listener,
+        # including an ephemeral bind that a firewall exception could conceal.
+        with patch.object(socket.socket, "bind", side_effect=AssertionError("Sender attempted to bind")):
+            result = self.upload(progress=events.append)
+        self.assertEqual(result["state"], "staged")
+        self.assertEqual(self.device.image, staging.candidate_image(self.root)[1])
+        self.assertEqual([op for op, _ in self.device.commands], [usb.OTA_STAGE_UPLOAD, "upload"])
+        request = self.device.commands[0][1]
+        self.assertEqual(set(request), {"logical_id", "boot_id", "expected_generation", "request_id", "candidate"})
+        self.assertEqual(list(self.private.iterdir()), [])
+        self.assertEqual(events[-1]["state"], "staged")
+        self.assertTrue(any(event["state"] == "uploading" for event in events))
+
+    def test_upload_capability_absent_requires_explicit_bootstrap_without_mutation_or_listener(self):
+        with patch.object(socket.socket, "bind", side_effect=AssertionError("Implicit legacy source")):
+            with self.assertRaisesRegex(usb.InspectionError, "one-time.*bootstrap"):
+                staging.stage(self.client, self.root, private_root=self.private)
+        self.assertEqual(self.device.commands, [])
+
+    def test_upload_also_accepts_a_complete_content_length_status_response(self):
+        original = self.device.upload
+        def content_length(request_id, image):
+            self.peer.behavior = "upload_content_length"
+            return original(request_id, image)
+        self.device.upload = content_length
+        self.assertEqual(self.upload()["state"], "staged")
+
+    def test_upload_lost_stage_reply_never_sends_image_or_repeats_stage(self):
+        self.device.drop_stage = True
+        with self.assertRaises(usb.InspectionError): self.upload()
+        self.assertEqual(self.device.uploads, 0)
+        self.assertEqual([op for op, _ in self.device.commands], [usb.OTA_STAGE_UPLOAD])
+
+    def test_upload_lost_reply_is_unconfirmed_even_when_monitor_finished(self):
+        self.device.drop_upload = True
+        with self.assertRaises(usb.InspectionError): self.upload()
+        self.assertEqual(self.device.uploads, 1)
+        self.assertEqual(self.device.state["state"], "staged")
+        self.assertEqual(self.client.ota(usb.OTA_STATUS)["state"], "staged")
+        self.assertEqual(len(self.device.commands), 2)
+
+    def test_upload_rejected_image_never_becomes_staged(self):
+        self.device.reject_upload = True
+        with self.assertRaisesRegex(usb.InspectionError, "unconfirmed"):
+            self.upload()
+        self.assertEqual(self.device.state["state"], "failed")
+        self.assertEqual(self.device.uploads, 1)
+
+    def test_upload_tls_rejection_precedes_image_and_owner_credentials(self):
+        _, image = staging.candidate_image(self.root)
+        connection = network.Connection("127.0.0.1", dict(self.owner, certificate_sha256="00"*32), self.peer.port)
+        with self.assertRaises(usb.PeerMismatch):
+            connection.upload_image("33"*16, image)
+        self.assertEqual(self.peer.requests, [])
+        self.assertEqual(self.device.uploads, 0)
+
+    def test_upload_interruption_closes_stream_without_retry(self):
+        candidate, image = staging.candidate_image(self.root)
+        self.device.supports_upload = True
+        self.client.ota(usb.OTA_STAGE_UPLOAD, dict(logical_id=self.owner["logical_id"], boot_id=INFO["boot_id"],
+            expected_generation=0, request_id="33"*16, candidate=candidate))
+        def interrupt(_): raise KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            self.connection.upload_image("33"*16, image, progress=interrupt)
+        self.assertNotEqual(self.device.state["state"], "staged")
+        self.assertEqual([op for op, _ in self.device.commands].count(usb.OTA_STAGE_UPLOAD), 1)
+
+    def test_upload_rejects_mutable_or_out_of_bounds_input_before_connect(self):
+        for image in (b"", b"x"*287, bytearray(b"x"*288), b"x"*(3*1024*1024+1)):
+            with self.assertRaises(usb.InspectionError): self.connection.upload_image("33"*16, image)
+        self.assertEqual(self.peer.requests, [])
+
+    def test_upload_response_binds_boot_request_candidate_and_exact_length(self):
+        for override in (dict(boot_id="ff"*16), dict(request_id="ee"*16),
+                         dict(candidate_elf_sha256="dd"*32), dict(received=1)):
+            with self.subTest(override=override):
+                self.device.upload_reply = override
+                with self.assertRaises(usb.InspectionError): self.upload()
+        self.assertEqual(self.device.uploads, 4)
+
+    def test_upload_total_deadline_closes_stream_without_retry(self):
+        candidate, image = staging.candidate_image(self.root)
+        self.device.supports_upload = True
+        self.client.ota(usb.OTA_STAGE_UPLOAD, dict(logical_id=self.owner["logical_id"], boot_id=INFO["boot_id"],
+            expected_generation=0, request_id="33"*16, candidate=candidate))
+        now = [0.0]
+        self.connection.clock = lambda: now[0]
+        def advance(_): now[0] = 201
+        with self.assertRaisesRegex(usb.InspectionError, "deadline expired"):
+            self.connection.upload_image("33"*16, image, progress=advance)
+        self.assertNotEqual(self.device.state["state"], "staged")
+
+    def test_upload_rejects_staging_http_response_with_wrong_media_trailing_or_truncation(self):
+        for behavior in ("wrong_media", "trailing", "truncated_http"):
+            with self.subTest(behavior=behavior):
+                # Preflight uses the normal protocol; change the external peer
+                # only when its image endpoint is reached.
+                original = self.device.upload
+                def changed(request_id, image):
+                    self.peer.behavior = behavior
+                    return original(request_id, image)
+                self.device.upload = changed
+                try:
+                    with self.assertRaises(usb.InspectionError): self.upload()
+                finally:
+                    self.device.upload = original
+                    self.peer.behavior = "normal"
 
     def test_verified_source_stages_exact_candidate_without_activation_or_usb(self):
         result = self.stage()

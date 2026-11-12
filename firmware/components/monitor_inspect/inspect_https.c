@@ -21,6 +21,7 @@ static uint32_t s_revision, s_requests, s_rejected;
 static int s_session_fd = -1;
 static int64_t s_session_started;
 static bool s_handler_active;
+static int64_t s_handler_deadline;
 static monitor_inspection_access_t *s_access, *s_pending;
 static inspect_http_workspace_t *s_workspace;
 
@@ -78,6 +79,7 @@ static int request_read(void *argument, uint8_t *bytes, size_t capacity)
     request_context_t *context = argument;
     return httpd_req_recv(context->request, (char *)bytes, capacity);
 }
+static void request_pause(void *argument) { (void)argument; vTaskDelay(1); }
 static bool request_start(void *argument, unsigned status, const char *content_type)
 {
     request_context_t *context = argument;
@@ -106,17 +108,23 @@ static esp_err_t handle_request(httpd_req_t *request)
     portENTER_CRITICAL(&s_lock);
     ++s_requests; s_handler_active = true;
     const int64_t started = s_session_started;
+    s_handler_deadline = started + INT64_C(20000000);
     portEXIT_CRITICAL(&s_lock);
-    char authorization[72] = {0}, content_type[40] = {0};
+    char authorization[72] = {0}, content_type[40] = {0}, upload_id[33] = {0};
     if (httpd_req_get_hdr_value_len(request, "Authorization") == 71) {
         if (httpd_req_get_hdr_value_str(request, "Authorization", authorization, sizeof(authorization)) != ESP_OK) authorization[0] = 0;
     }
     (void)httpd_req_get_hdr_value_str(request, "Content-Type", content_type, sizeof(content_type));
-    request_context_t context = {.request = request, .deadline = started + INT64_C(20000000)};
+    const bool upload = strcmp(request->uri, INSPECT_HTTP_UPLOAD_PATH) == 0;
+    if (upload && httpd_req_get_hdr_value_len(request, "X-OTA-Request") == 32 &&
+        httpd_req_get_hdr_value_str(request, "X-OTA-Request", upload_id, sizeof(upload_id)) != ESP_OK) upload_id[0] = 0;
+    request_context_t context = {.request = request,
+        .deadline = started + (upload ? INT64_C(200000000) : INT64_C(20000000))};
+    portENTER_CRITICAL(&s_lock); s_handler_deadline = context.deadline; portEXIT_CRITICAL(&s_lock);
     const inspect_http_request_t input = {
         .method = "POST", .path = request->uri, .authorization = authorization,
-        .content_type = content_type, .content_length = request->content_len, .context = &context,
-        .read = request_read, .start = request_start, .write = request_write, .alive = request_alive,
+        .content_type = content_type, .content_length = request->content_len, .context = &context, .upload_id = upload_id,
+        .read = request_read, .start = request_start, .write = request_write, .alive = request_alive, .pause = request_pause,
     };
     const bool complete = inspect_http_handle(&input, s_access, s_workspace);
     memset(authorization, 0, sizeof(authorization));
@@ -160,7 +168,7 @@ static void https_task(void *argument)
                 config.httpd.stack_size = 10240;
                 config.httpd.max_open_sockets = 1;
                 config.httpd.backlog_conn = 1;
-                config.httpd.max_uri_handlers = 1;
+                config.httpd.max_uri_handlers = 2;
                 config.httpd.max_resp_headers = 3;
                 config.httpd.max_req_hdr_len = 512;
                 config.httpd.max_uri_len = 64;
@@ -178,6 +186,10 @@ static void https_task(void *argument)
                 if (error == ESP_OK) {
                     const httpd_uri_t uri = {.uri = INSPECT_HTTP_PATH, .method = HTTP_POST, .handler = handle_request};
                     error = httpd_register_uri_handler(server, &uri);
+                    if (error == ESP_OK) {
+                        const httpd_uri_t upload_uri = {.uri = INSPECT_HTTP_UPLOAD_PATH, .method = HTTP_POST, .handler = handle_request};
+                        error = httpd_register_uri_handler(server, &upload_uri);
+                    }
                 }
                 if (error != ESP_OK) {
                     if (server != NULL) (void)httpd_ssl_stop(server);
@@ -193,8 +205,9 @@ static void https_task(void *argument)
         const int fd = s_session_fd;
         const int64_t age = now - s_session_started;
         const bool active = s_handler_active;
+        const int64_t handler_deadline = s_handler_deadline;
         portEXIT_CRITICAL(&s_lock);
-        if (fd >= 0 && age >= (active ? INT64_C(20000000) : INT64_C(3000000))) (void)shutdown(fd, SHUT_RDWR);
+        if (fd >= 0 && (active ? now >= handler_deadline : age >= INT64_C(3000000))) (void)shutdown(fd, SHUT_RDWR);
         /* Offline/unpaired is an explicit usable local state. A connected,
          * paired listener that cannot start must not confirm a new candidate. */
         monitor_ota_inspection_progress(server != NULL || !connected || !paired);

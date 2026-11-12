@@ -25,11 +25,15 @@ confirmed owner trust file, and the explicit addresses described in
 ```powershell
 $profile = "xiao-esp32s3-sense-ov3660-round-display"
 $connection = @("--address", "192.0.2.10", "--trust-file", "local/owner.json", "--profile", $profile)
-python update_firmware.py @connection update --bundle . --serve-address 192.0.2.20 --receipt local/update-01.json
+python update_firmware.py @connection update --bundle . --receipt local/update-01.json
 ```
 
-`update` stages, activates once, and observes the result. To inspect a completed
-stage before activating it, use `stage_firmware.py stage` first, then:
+`update` stages, activates once, and observes the result. The default transfer
+uses outbound authenticated HTTPS, with no sender listener, administrator
+prompt, or inbound firewall rule. Older firmware needs the one-time
+[upload bootstrap](ota-staging.md#one-time-bootstrap-and-legacy-pull). To
+inspect a completed stage before activating it, use `stage_firmware.py stage`
+first, then:
 
 ```powershell
 python update_firmware.py @connection activate --bundle . --receipt local/update-01.json

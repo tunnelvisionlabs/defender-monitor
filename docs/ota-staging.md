@@ -7,12 +7,22 @@ transfer and flash readback before reporting `staged`.
 [Activation, local health, and rollback](ota-updates.md) are separate explicit
 operations; staging alone never restarts the monitor.
 
-Bench trials on the OV3660 Sense/Round Display assembly passed authenticated
-staging, corrupted-image rejection, interrupted transfer, cancellation, and
-saved-calibration retention. Older pre-OTA installations require the USB
-bootstrap described in [activation](ota-updates.md). Final shroud, MQTT/Home
-Assistant workload, and electrical/thermal margins remain separate acceptance
-work.
+The default workflow uploads the application over the monitor's existing paired
+HTTPS endpoint. The Windows sender opens no listener, creates no source
+certificate/key, and needs no inbound firewall exception or administrator
+approval. Upload firmware is required on the monitor; see bootstrap below.
+
+Legacy pull bench trials on the OV3660 Sense/Round Display assembly passed
+authenticated staging, corrupted-image rejection, interrupted transfer,
+cancellation, and saved-calibration retention. Older pre-OTA installations
+require the USB bootstrap described in [activation](ota-updates.md). Final
+shroud, MQTT/Home Assistant workload, and electrical/thermal margins remain
+separate acceptance work. A physical upload/activation trial passed from the
+owner's current, unelevated Windows account with the Public firewall enabled,
+zero explicit sender inbound allowances, and no sender socket bind. The exact
+candidate booted and confirmed fresh capture/display, unchanged saved
+calibration, and retained camera controls. A separate standard-account login was
+not used for this trial.
 
 ## Windows workflow
 
@@ -22,16 +32,9 @@ client. Keep the existing confirmed owner trust file from
 [USB setup](device-setup.md). Wi-Fi and paired HTTPS must be working. MQTT and
 Home Assistant are not needed.
 
-The monitor pulls the image from a temporary HTTPS server on the computer. Pick
-the computer's local IPv4 address that the monitor can reach. Windows firewall
-access for that listener is required; there is no automatic firewall change or
-network discovery. Use an explicit `--serve-port` if a fixed firewall rule needs
-one; zero chooses an available port.
-
-For Windows application rules, check the running Python interpreter as well as
-its virtual-environment launcher, any existing explicit inbound block, and
-whether the selected port is already occupied. These can prevent the monitor
-from reaching the source even when outbound inspection works.
+Use an ordinary, unelevated terminal. Only outbound HTTPS to the selected
+monitor is needed; leave the Windows firewall enabled and its inbound rules
+unchanged.
 
 The addresses below are fictional:
 
@@ -39,17 +42,20 @@ The addresses below are fictional:
 $profile = "xiao-esp32s3-sense-ov3660-round-display"
 $connection = @("--address", "192.0.2.10", "--trust-file", "local/owner.json", "--profile", $profile)
 python tools/stage_firmware.py @connection status
-python tools/stage_firmware.py @connection stage --bundle artifacts/candidate --serve-address 192.0.2.20 --serve-port 8443
+python tools/stage_firmware.py @connection stage --bundle artifacts/candidate
 ```
 
 From an extracted bundle, omit `tools/`. The helper validates the bundle and
 snapshots the exact application bytes before any device request. It reports the
-current/candidate ELF identities and transfer progress, then reads authenticated
-status until staging succeeds or fails. Keep it running during the transfer.
-`staged` means the verified candidate is available; the running firmware keeps
-operating and no restart is requested.
+current/candidate ELF identities and bytes sent, then waits for authenticated
+device verification. Bytes sent are not proof of flash writes or readiness. Keep
+it running during the transfer. `staged` means the verified candidate is
+available; the running firmware keeps operating and no restart is requested.
 
-For explicit cancellation, use another terminal with the same selected target:
+Ctrl+C during upload closes the stream; a truncated stream cannot stage. The
+server serializes HTTPS requests, so another status/cancel command waits until
+that stream releases its session. Inspect afterward; a lost final reply can
+follow a completed stage. To cancel a queued or completed stage explicitly:
 
 ```powershell
 python tools/stage_firmware.py @connection cancel
@@ -59,8 +65,8 @@ python tools/stage_firmware.py @connection status
 Cancellation first reports `cancelling`; the worker closes its transport and
 aborts any live write before reporting `cancelled`. It is observed between
 bounded native calls. Cancelling a completed stage invalidates that session's
-readiness without changing boot selection. Ctrl+C closes the helper's image
-source; it does not establish which state the monitor reached.
+readiness without changing boot selection. Cancellation does not establish which
+state an interrupted operator request reached.
 
 If a reply is lost, the helper does not repeat the mutation or claim success.
 Read `status` before deciding on another operation. A new boot or different
@@ -69,7 +75,34 @@ Staging state is volatile: after restart it returns to `idle`, and an old
 inactive image has no accepted staging session. Re-stage it explicitly if
 needed.
 
+## One-time bootstrap and legacy pull
+
+Older firmware does not advertise upload support. The default command stops
+before mutation and explains the bootstrap; it never starts a sender listener or
+changes firewall policy automatically. Install an upload-capable bundle once by
+USB, or explicitly use the existing pull workflow:
+
+```powershell
+python tools/update_firmware.py @connection update --bundle artifacts/upload-capable --serve-address 192.0.2.20 --serve-port 8443 --receipt local/bootstrap-01.json
+```
+
+This legacy exception needs a monitor-reachable Windows source address and
+inbound firewall access, which may require administrator approval. It is not the
+standard-user upload workflow. After bootstrap, omit both `--serve-*` options.
+`--serve-port` alone is rejected. Legacy transfer/status/cancellation remain
+supported for older installations.
+
 ## Trust and compatibility
+
+Both workflows verify the saved monitor certificate, hostname, logical identity,
+and hardware profile before sending credentials or authorizing an update. Upload
+metadata binds the candidate to the current boot, generation, request ID, and
+pairing revision. One authenticated stream may claim that exact image length;
+replay/resume and a second upload are rejected. The owner-selected bundle still
+requires a trusted origin; hashes establish integrity, not a vendor release
+signature or Secure Boot.
+
+### Legacy source trust
 
 The existing owner file verifies the monitor's certificate, hostname, logical
 identity, and profile before credentials or update requests are sent. That
@@ -94,9 +127,7 @@ private key files live in a temporary directory under ignored `local/` and are
 removed during normal cleanup. Windows directory ACLs remain the owner's
 responsibility, as in setup.
 
-Trust is in the owner-selected source and artifact. Bundle hashes establish
-integrity; this workflow does not authenticate a vendor release signature or
-enable Secure Boot. Obtain the bundle from a trusted build.
+### Shared image verification
 
 The device checks hardware/layout/storage ABI compatibility, the live partition
 table digest, exact installed bootloader bytes, available OTA capacity, and a
@@ -115,31 +146,45 @@ than rejecting this expected inactive-record cleanup.
 ## Bounds and status contract
 
 HTTPS uses the existing `/api/v1/inspect` framing: operations 15 (status), 16
-(stage), 17 (cancel), and 18 ([activate](ota-updates.md)). USB does not expose
-these OTA operations. Bodies are bounded to 3,072 bytes, with bounded JSON
-nesting/nodes and exact field sets. Stage/cancel bind logical identity, boot ID,
-and the last observed generation. An identical repeated stage request returns
-its existing state; reusing its ID with changed input or replaying an earlier
-generation cannot start another write. Pairing revocation aborts outstanding
-work between native calls.
+(legacy pull stage), 17 (cancel), 18 ([activate](ota-updates.md)), and 19
+(upload stage). USB does not expose these OTA operations. Control bodies are
+bounded to 3,072 bytes, with bounded JSON nesting/nodes and exact field sets.
+Stage/cancel bind logical identity, boot ID, and the last observed generation.
+An identical repeated stage request returns its existing state; reusing its ID
+with changed input or replaying an earlier generation cannot start another
+write. Pairing revocation aborts outstanding work between native calls.
 
-There is one worker, one queued/active stage, a 4 KiB transfer buffer, and a
-6,144-byte worker stack target. The application limit is 3 MiB per slot; source
-certificates are limited to 1,200 bytes. Transfer and verification have a
-180-second monotonic budget, checked between native calls; network I/O uses a
-four-second native timeout. A temporary no-data timeout continues reading the
-same stream after checking cancellation, ownership, and the total deadline;
-connection errors and incomplete EOF remain failures. The helper allows 200
-seconds of polling and keeps its image source open across temporary status-read
-connection failures. Trust, identity, and malformed-response failures stop it;
-an unavailable read never establishes success. No new transfer, resume, or
-redirect is automatic. SDK/TLS allocations are additional costs; these bounds
-are not measured hardware memory margins.
+Upload stage omits the pull URL/certificate/bearer/UTC fields. The sender then
+posts the raw application to `POST /api/v1/ota-upload`, using the same owner
+bearer and `Content-Type: application/octet-stream`, `X-OTA-Request` (the exact
+32-character request ID), and the accepted `Content-Length`. A bounded JSON
+status response confirms staging only after verification. TLS, pairing, length,
+and active request checks precede body intake. No activation is implicit.
 
-With camera, display, paired HTTPS, and OTA active in the assembled trials, the
-smallest reported internal free heap was 17,304 bytes against a 16,384-byte
-acceptance target. The smallest observed OTA-worker stack margin was 2,300
-bytes. These measurements cover the tested workload with MQTT unconfigured.
+There is one worker, one queued/active stage, a 4 KiB transfer buffer, one extra
+4 KiB PSRAM upload mailbox, and a 6,144-byte worker stack target. The HTTPS
+owner copies bounded chunks into that mailbox and yields under backpressure;
+only the OTA worker owns flash, digest, and readback operations. The application
+limit is 3 MiB per slot. Transfer and verification have a 180-second monotonic
+budget. An upload HTTPS session is capped at 200 seconds, with the existing
+two-second native socket wait. The Windows uploader uses a five-second verified
+connect, twenty-second idle operations, and a 200-second overall deadline.
+
+For legacy pulls, source certificates are limited to 1,200 bytes and network
+reads use a four-second native timeout. A temporary no-data timeout continues
+reading the same stream after checking cancellation, ownership, and the total
+deadline; connection errors and incomplete EOF remain failures. The helper
+allows 200 seconds of polling and keeps its image source open across temporary
+status-read connection failures. Trust, identity, and malformed-response
+failures stop it; an unavailable read never establishes success. No new
+transfer, resume, or redirect is automatic. SDK/TLS allocations are additional
+costs; these bounds are not measured hardware memory margins.
+
+With camera, display, paired HTTPS, and OTA active in the legacy-pull assembled
+trials, the smallest reported internal free heap was 17,304 bytes against a
+16,384-byte acceptance target. The smallest observed OTA-worker stack margin was
+2,300 bytes. These measurements cover the tested workload with MQTT
+unconfigured.
 
 Status distinguishes `idle`, `queued`, `connecting`, `downloading`, `verifying`,
 `staged`, `cancelling`, `cancelled`, `failed`, and initialization

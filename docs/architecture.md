@@ -87,10 +87,11 @@ reserved partition. The [USB installer](firmware-installation.md) consumes the
 artifact and inspection contracts to validate writes and confirm local startup.
 
 [OTA staging](ota-staging.md) reuses paired HTTPS commands to authorize a
-temporary Windows image source. A separate worker uses native HTTPS/OTA APIs to
-write and verify the inactive application slot. [Activation](ota-updates.md)
-rechecks the stage, selects it through native ESP-IDF metadata, and restarts.
-Local capture/display and owner progress confirm the candidate independently of
-network connectivity; a retained boot watchdog bounds hung startup. No protected
-settings are migrated. Staging state and source trust last for that
-boot/session.
+bounded upload to the monitor. The HTTPS owner feeds one PSRAM mailbox; a
+separate worker writes and verifies the inactive application slot. The Windows
+sender needs no inbound listener or firewall change. Explicit legacy pulls
+remain available for bootstrap. [Activation](ota-updates.md) rechecks the stage,
+selects it through native ESP-IDF metadata, and restarts. Local capture/display
+and owner progress confirm the candidate independently of network connectivity;
+a retained boot watchdog bounds hung startup. No protected settings are
+migrated. Staging state and source trust last for that boot/session.

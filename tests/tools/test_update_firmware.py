@@ -1,5 +1,7 @@
 """Real paired TLS and portable images; external peer models native reboot states."""
 import copy
+from contextlib import redirect_stdout, redirect_stderr
+import io
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,8 @@ import shutil
 import sys
 import tempfile
 import unittest
+import socket
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import firmware_bundle as bundle
@@ -64,7 +68,7 @@ class UpdatingDevice(Device):
             return None if self.drop_activation else copy.deepcopy(self.state)
         if self.offline and self.boots:
             return None
-        if operation == usb.OTA_STAGE:
+        if operation in (usb.OTA_STAGE, usb.OTA_STAGE_UPLOAD):
             candidate = json.loads(payload)["candidate"]
             self.info["contract"] = copy.deepcopy(candidate["contract"])
         return super().handle(operation, payload)
@@ -109,6 +113,37 @@ class UpdateTests(unittest.TestCase):
 
     def sleep(self, seconds):
         self.now += seconds
+
+    def test_outbound_upload_then_activation_confirms_both_slots_without_sender_listener(self):
+        self.device.supports_upload = True
+        for index, root in enumerate((self.root, self.other)):
+            with patch.object(socket.socket, "bind", side_effect=AssertionError("Sender listener")):
+                update.stage(self.client, root, private_root=self.private)
+                result = self.activate(root, self.private / f"upload-{index}.json")
+            self.assertEqual(result["outcome"], "confirmed")
+        self.assertEqual(self.device.uploads, 2)
+        self.assertEqual(self.device.slot, 0x30000)
+
+    def test_outbound_upload_rollback_preserves_existing_confirmation_contract(self):
+        self.device.supports_upload = True
+        self.device.rollback = True
+        update.stage(self.client, self.root, private_root=self.private)
+        self.assertEqual(self.activate()["outcome"], "rolled_back")
+
+    def test_default_update_command_uses_upload_without_sender_address_or_listener(self):
+        self.device.supports_upload = True
+        trust = self.private / "owner.json"
+        trust.write_text(json.dumps(self.owner))
+        arguments = ["--address", "127.0.0.1", "--https-port", str(self.peer.port), "--profile", usb.PROFILE,
+                     "--trust-file", str(trust), "--private-root", str(self.private), "update",
+                     "--bundle", str(self.root), "--receipt", str(self.receipt)]
+        output = io.StringIO()
+        with patch.object(socket.socket, "bind", side_effect=AssertionError("Sender listener")), \
+                redirect_stdout(output), redirect_stderr(io.StringIO()):
+            code = update.main(arguments)
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["outcome"], "confirmed")
+        self.assertEqual([op for op, _ in self.device.commands], [usb.OTA_STAGE_UPLOAD, "upload", usb.OTA_ACTIVATE])
 
     def stage(self, root=None):
         update.stage(self.client, root or self.root, "127.0.0.1", self.private, sleep=self.sleep)

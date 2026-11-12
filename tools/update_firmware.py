@@ -139,7 +139,7 @@ def main(argv=None):
         if name != "wait":
             command.add_argument("--bundle", type=Path, required=True)
         if name == "update":
-            command.add_argument("--serve-address", required=True)
+            command.add_argument("--serve-address", help="Explicit legacy pull bootstrap; omitted for outbound upload")
             command.add_argument("--serve-port", type=int, default=0)
     args = parser.parse_args(argv)
     try:

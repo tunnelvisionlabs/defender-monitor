@@ -3,6 +3,7 @@
 #include "monitor_settings.h"
 
 #define INSPECT_HTTP_PATH "/api/v1/inspect"
+#define INSPECT_HTTP_UPLOAD_PATH "/api/v1/ota-upload"
 #define INSPECT_HTTP_BODY_MAX (INSPECT_WIRE_MAX + 1U)
 
 /* Private native-HTTP boundary, also used by controlled host peers. Every
@@ -11,13 +12,14 @@
  * alive checks Wi-Fi, saved pairing revision, and the handler's total deadline.
  */
 typedef struct {
-    const char *method, *path, *authorization, *content_type;
+    const char *method, *path, *authorization, *content_type, *upload_id;
     size_t content_length;
     void *context;
     int (*read)(void *context, uint8_t *bytes, size_t capacity);
     bool (*start)(void *context, unsigned status, const char *content_type);
     bool (*write)(void *context, const uint8_t *bytes, size_t length);
     bool (*alive)(void *context);
+    void (*pause)(void *context); /* Yield under upload backpressure/verification. */
 } inspect_http_request_t;
 
 typedef struct {

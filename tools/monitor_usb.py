@@ -19,6 +19,7 @@ REQUEST, RESPONSE, DATA, END, LOG = range(1, 6)
 INFO, IMAGE = 1, 2
 CAL_STATUS, CAL_CAMERA, CAL_APPLY, CAL_ALIGN, CAL_SAVE, CAL_SAVED = range(9, 15)
 OTA_STATUS, OTA_STAGE, OTA_CANCEL, OTA_ACTIVATE = range(15, 19)
+OTA_STAGE_UPLOAD = 19
 CAL_JSON_MAX = 2048
 HEADER = struct.Struct("<4sBBBBIH")
 IMAGE_BYTES = 320 * 240 * 2
@@ -260,10 +261,12 @@ class Client:
         """Authenticated OTA control; never repeat a mutation after a lost reply."""
         info = self.inspect()
         capabilities = info.get("ota")
-        if operation not in (OTA_STATUS, OTA_STAGE, OTA_CANCEL, OTA_ACTIVATE) or not isinstance(capabilities, dict) or capabilities.get("protocol") != 1:
+        if operation not in (OTA_STATUS, OTA_STAGE, OTA_CANCEL, OTA_ACTIVATE, OTA_STAGE_UPLOAD) or not isinstance(capabilities, dict) or capabilities.get("protocol") != 1:
             raise InspectionError("Selected firmware does not support OTA staging")
         if operation == OTA_ACTIVATE and capabilities.get("activation") is not True:
             raise InspectionError("Selected firmware does not support OTA activation")
+        if operation == OTA_STAGE_UPLOAD and capabilities.get("upload") is not True:
+            raise InspectionError("Selected firmware needs the one-time upload-capable bootstrap")
         if value is not None and (value.get("boot_id") != info["boot_id"] or
                                   value.get("logical_id") != info.get("logical_id")):
             raise PeerMismatch("OTA target or boot changed; read current status before another change")
@@ -273,6 +276,19 @@ class Client:
         try:
             data = self.request(operation, payload)
             self._finish()
+            return self._ota_result(data, info)
+        except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
+            raise InspectionError("Malformed OTA result; read back state before another change") from error
+
+    def upload_ota_image(self, request_id, image, progress=None):
+        """One outbound authenticated upload; no retry or activation on lost reply."""
+        info = self.inspect()
+        if info.get("ota", {}).get("upload") is not True or not hasattr(self.port, "upload_image"):
+            raise InspectionError("Selected connection does not support OTA upload")
+        return self._ota_result(self.port.upload_image(request_id, image, progress=progress), info)
+
+    def _ota_result(self, data, info):
+        try:
             result = json.loads(data)
             states = ("unavailable", "idle", "queued", "connecting", "downloading", "verifying",
                       "staged", "cancelling", "cancelled", "failed", "activating", "restarting")

@@ -68,15 +68,18 @@ calibration are preserved.
 
 ## Versioned protocol and ownership
 
-HTTPS exposes only `POST /api/v1/inspect` with an exact `Authorization: Bearer`
+Inspection uses `POST /api/v1/inspect` with an exact `Authorization: Bearer`
 token and `Content-Type: application/octet-stream`. The body is one version-1
 COBS/CRC request from the [shared USB protocol](usb-inspection.md), optionally
 preceded by a zero delimiter. INFO (1) and IMAGE (2) have empty payloads;
 calibration operations 9–14 accept complete bounded requests.
 [OTA staging/status/cancel](ota-staging.md) uses operations 15–17, and
-[activation](ota-updates.md) uses operation 18, with the same paired access.
-Remote network setup/pairing/reconnect mutations are rejected. HTTP errors use
-400/401/413/503; an unpaired device does not start a listener.
+[activation](ota-updates.md) uses operation 18. Upload staging uses operation 19
+and the separate
+[bounded binary upload](ota-staging.md#bounds-and-status-contract) at
+`POST /api/v1/ota-upload`, with the same paired access. Remote network
+setup/pairing/reconnect mutations are rejected. HTTP errors use 400/401/413/503;
+an unpaired device does not start a listener.
 
 A successful response is a chunked HTTP body containing the same response,
 ordered image-data, and final CRC frames as USB. The client checks HTTP framing
@@ -98,13 +101,15 @@ creation does not renew source freshness or constitute a valid RO observation.
 
 ## Resource limits and validation
 
-The native server allows one TLS client, one URI, 512-byte request headers,
+The native server allows one TLS client, two URIs, 512-byte request headers,
 64-byte URI and 3105-byte body limits, a five-second handshake timeout, and a
 three-second post-handshake header deadline. Body reception checks a two-second
 deadline; native socket reads/writes also have two-second waits. The lifecycle
 owner enforces a twenty-second total post-handshake session limit at 250 ms
 intervals, including slow header senders. It shuts down overdue sockets; the SDK
-owner performs TLS/socket cleanup. Every response closes its session.
+owner performs TLS/socket cleanup. The separate OTA upload route permits one
+accepted application of at most 3 MiB and a 200-second session; ordinary
+inspection bounds remain unchanged. Every response closes its session.
 
 Snapshot acquisition allows six seconds and image sending allows eight seconds.
 Packets contain at most 1024 image bytes. Windows requests have a twenty-second

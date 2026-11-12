@@ -71,6 +71,28 @@ the actual ephemeral image server, bundle validation, lost replies, and trust
 failures. See [OTA staging](../docs/ota-staging.md) for the implemented workflow
 and the separate physical acceptance limits.
 
+Upload OTA cases exercise the same production worker and image verification with
+a bounded producer mailbox, including fragmented descriptors, backpressure,
+copied-buffer ownership, disconnects, digest failures, revocation, and
+deadlines. HTTP-boundary cases reject unauthorized, mismatched, and oversized
+streams before body intake. Real paired TLS peers cover the default Windows
+command, both-slot activation, rollback, lost replies, interruption, and exact
+result binding. Upload tests prohibit sender-side socket binds. They do not
+establish physical Windows acceptance; run that separately with the Windows
+firewall enabled and no sender inbound exception.
+
+After installing upload-capable firmware, the opt-in Windows trial is
+`python tests/hardware/ota_upload.py --help`. Run it from an unelevated process
+with the explicit monitor/profile, a confirmed owner file inside its private
+root, a distinct compatible candidate bundle, and a new private evidence
+directory. The trial refuses elevated processes, disabled or unreadable active
+firewalls, or an enabled inbound allow rule for its interpreter. Optional
+`--require-standard-account` also rejects filtered administrator-group tokens.
+It records exact-build activation and unchanged saved calibration/camera
+controls using the production upload and activation clients. It never changes
+firewall rules or launches an elevated process. A lost result requires read-only
+status/receipt follow-up, not rerunning the trial.
+
 The same Python command runs USB client boundary tests with fictional peers:
 fragmentation, diagnostic separation, build/profile mismatch, malformed or
 oversized metadata, stale/replayed sources, disconnects, finite deadlines,

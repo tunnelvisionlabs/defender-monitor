@@ -13,6 +13,32 @@ uint32_t fake_inspection_revision;
 unsigned fake_inspection_calibration_calls;
 unsigned fake_inspection_ota_calls;
 bool fake_inspection_mutations_allowed = true;
+unsigned fake_upload_begins, fake_upload_writes, fake_upload_aborts;
+size_t fake_upload_bytes;
+bool fake_upload_reject, fake_upload_backpressure;
+esp_err_t monitor_ota_upload_begin(const char *id, size_t size, uint32_t revision)
+{
+    assert(strlen(id) == 32 && size >= 288 && revision == fake_inspection_revision);
+    ++fake_upload_begins;
+    return fake_upload_reject ? ESP_ERR_INVALID_STATE : ESP_OK;
+}
+esp_err_t monitor_ota_upload_write(const char *id, const uint8_t *bytes, size_t length, uint32_t revision)
+{
+    assert(id && revision == fake_inspection_revision && length <= MONITOR_OTA_UPLOAD_CHUNK);
+    ++fake_upload_writes;
+    if (fake_upload_backpressure) { fake_upload_backpressure = false; return ESP_ERR_NOT_FINISHED; }
+    for (size_t i = 0; i < length; ++i) assert(bytes[i] == (uint8_t)(fake_upload_bytes + i));
+    fake_upload_bytes += length;
+    return ESP_OK;
+}
+esp_err_t monitor_ota_upload_finish(const char *id, uint32_t revision)
+{
+    assert(id && revision == fake_inspection_revision); return ESP_OK;
+}
+void monitor_ota_upload_abort(const char *id, uint32_t revision)
+{
+    assert(id && revision == fake_inspection_revision); ++fake_upload_aborts;
+}
 bool monitor_ota_mutations_allowed(void) { return fake_inspection_mutations_allowed; }
 size_t fake_inspection_calibration_length;
 uint8_t fake_inspection_calibration_input[3072];
@@ -39,7 +65,7 @@ uint32_t monitor_settings_access_revision(void) { return fake_inspection_revisio
 size_t monitor_ota_request(unsigned command, const char *input, size_t length,
                            char *output, size_t capacity, uint32_t access_revision)
 {
-    assert(command <= MONITOR_OTA_ACTIVATE && access_revision == fake_inspection_revision);
+    assert(command <= MONITOR_OTA_STAGE_UPLOAD && access_revision == fake_inspection_revision);
     ++fake_inspection_ota_calls;
     assert(length <= sizeof(fake_inspection_calibration_input));
     if (length) memcpy(fake_inspection_calibration_input, input, length);

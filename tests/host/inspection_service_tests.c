@@ -7,7 +7,7 @@
 
 typedef struct {
     unsigned response_status, packets, data_packets, ends, http_status, reads;
-    bool fail, conflict, alive;
+    bool fail, conflict, alive, upload;
     int64_t send_delay;
     size_t bytes, body_length, body_offset;
     uint8_t pixels[MONITOR_CAMERA_FRAME_BYTES], body[INSPECT_WIRE_MAX + 1];
@@ -28,7 +28,7 @@ static bool collect(void *context, uint8_t type, uint8_t operation, uint8_t stat
     (void)id;
     peer_t *p = context;
     assert(operation == INSPECT_IMAGE || operation == INSPECT_INFO ||
-           (operation >= INSPECT_CAL_STATUS && operation <= INSPECT_OTA_ACTIVATE));
+           (operation >= INSPECT_CAL_STATUS && operation <= INSPECT_OTA_STAGE_UPLOAD));
     ++p->packets; fake_inspection_now += p->send_delay;
     if (type == INSPECT_RESPONSE) {
         p->response_status = status;
@@ -64,25 +64,55 @@ static int read_body(void *context, uint8_t *bytes, size_t capacity)
 static bool start_http(void *context, unsigned status, const char *content_type)
 {
     peer_t *p = context; p->http_status = status;
-    assert(strcmp(content_type, status == 200 ? "application/octet-stream" : "application/json") == 0);
+    assert(strcmp(content_type, status == 200 && !p->upload ? "application/octet-stream" : "application/json") == 0);
     return true;
 }
 static bool write_http(void *context, const uint8_t *bytes, size_t length)
 {
     peer_t *p = context;
     if (p->http_status != 200) { assert(length < 128); return true; }
+    if (p->upload) { assert(length < sizeof(p->metadata)); memcpy(p->metadata, bytes, length); p->metadata[length] = 0; return true; }
     inspect_packet_t packet;
     assert(bytes[0] == 0 && bytes[length - 1] == 0 && inspect_decode(bytes + 1, length - 2, &packet));
     return collect(context, packet.type, packet.operation, packet.status, packet.request_id, packet.payload, packet.length);
 }
 static bool alive(void *context) { return ((peer_t *)context)->alive; }
+static void pause_http(void *context) { (void)context; fake_inspection_now += 1000; }
 
 int main(int argc, char **argv)
 {
     assert(argc == 2); const char *scenario = argv[1];
     fake_inspection_reset(); peer.alive = true;
     assert(inspect_service_init() == ESP_OK);
-    if (strcmp(scenario, "snapshot_copy_survives_camera_buffer_reuse") == 0) { capture(); verify_image(); }
+    if (strncmp(scenario, "upload_http_", 12) == 0) {
+        monitor_inspection_access_t access = {.revision = 1, .error = ESP_OK};
+        memset(access.access_token, 'a', 64);
+        char authorization[72] = "Bearer "; memset(authorization + 7, 'a', 64); authorization[71] = 0;
+        peer.upload = true; peer.body_length = 3000;
+        for (size_t i = 0; i < peer.body_length; ++i) peer.body[i] = (uint8_t)i;
+        inspect_http_workspace_t *workspace = calloc(1, sizeof(*workspace)); assert(workspace);
+        inspect_http_request_t request = {.method="POST", .path=INSPECT_HTTP_UPLOAD_PATH, .authorization=authorization,
+            .content_type="application/octet-stream", .upload_id="33333333333333333333333333333333", .content_length=peer.body_length,
+            .context=&peer, .read=read_body, .start=start_http, .write=write_http, .alive=alive, .pause=pause_http};
+        unsigned expected = 200;
+        if (strcmp(scenario, "upload_http_authentication_precedes_body_and_claim") == 0) { authorization[12] = 'b'; expected = 401; }
+        else if (strcmp(scenario, "upload_http_wrong_session_precedes_body") == 0) { fake_upload_reject = true; expected = 400; }
+        else if (strcmp(scenario, "upload_http_size_bound_precedes_body") == 0) { request.content_length = 3U*1024U*1024U+1; expected = 400; }
+        else if (strcmp(scenario, "upload_http_backpressure_preserves_pending_bytes") == 0) fake_upload_backpressure = true;
+        else if (strcmp(scenario, "upload_http_truncated_body_aborts_stream") == 0) --peer.body_length;
+        else assert(strcmp(scenario, "upload_http_delivers_exact_body_then_reports_status") == 0);
+        assert(inspect_http_handle(&request, &access, workspace));
+        assert(peer.http_status == expected);
+        if (expected != 200) {
+            assert(peer.reads == 0 && fake_upload_writes == 0 && fake_inspection_ota_calls == 0);
+            if (expected == 401 || request.content_length > 3U*1024U*1024U) assert(fake_upload_begins == 0);
+        } else {
+            assert(fake_upload_bytes == peer.body_length && fake_inspection_ota_calls == 1);
+            assert(fake_upload_aborts == (request.content_length > peer.body_length ? 1U : 0U));
+            if (strstr(scenario, "backpressure")) assert(fake_upload_writes == 2);
+        }
+        free(workspace);
+    } else if (strcmp(scenario, "snapshot_copy_survives_camera_buffer_reuse") == 0) { capture(); verify_image(); }
     else if (strcmp(scenario, "conflicting_transports_cannot_acquire_another_snapshot") == 0) {
         fake_inspection_wait_hook = conflict_wait; peer.conflict = true; capture(); verify_image();
     } else if (strcmp(scenario, "interrupted_writer_releases_snapshot_for_new_request") == 0) {

@@ -26,6 +26,8 @@ static size_t wait_after;
 static bool wait_forever;
 static bool finish_failure, readback_failure, changed_selection, change_after_queue;
 static void (*yield_hook)(void);
+static bool upload_feed, upload_interrupt, upload_corrupt, upload_revoke;
+static void feed_upload(void);
 static char response[3072];
 static cJSON *request;
 
@@ -141,6 +143,7 @@ void ota_port_yield(void)
 {
     now += delay;
     if (yield_hook) { void (*hook)(void) = yield_hook; yield_hook = NULL; hook(); }
+    if (upload_feed) feed_upload();
 }
 static cJSON *command(unsigned operation, const cJSON *value)
 {
@@ -168,6 +171,34 @@ static void cancel(void)
     cJSON_AddNumberToObject(value, "expected_generation", cJSON_GetObjectItem(status, "generation")->valuedouble);
     cJSON *result = command(MONITOR_OTA_CANCEL, value); assert(accepted(result));
     cJSON_Delete(result); cJSON_Delete(status); cJSON_Delete(value);
+}
+static const char *upload_id(void) { return cJSON_GetObjectItem(request, "request_id")->valuestring; }
+static void enqueue_upload(void)
+{
+    const char *fields[] = {"url", "source_certificate", "source_token", "utc_s"};
+    for (unsigned i = 0; i < 4; ++i) cJSON_DeleteItemFromObject(request, fields[i]);
+    cJSON *result = command(MONITOR_OTA_STAGE_UPLOAD, request); assert(accepted(result)); cJSON_Delete(result);
+}
+static void feed_upload(void)
+{
+    if (upload_revoke && read_offset > 8192) { ++access_revision; upload_feed = false; return; }
+    if (upload_interrupt && read_offset >= image_size / 2) {
+        monitor_ota_upload_abort(upload_id(), access_revision); upload_feed = false; return;
+    }
+    if (read_offset == image_size) {
+        assert(monitor_ota_upload_finish(upload_id(), access_revision) == ESP_ERR_NOT_FINISHED);
+        return;
+    }
+    uint8_t bytes[997];
+    size_t count = image_size - read_offset;
+    if (count > sizeof(bytes)) count = sizeof(bytes);
+    if (read_offset == 0) count = 17; /* Split the descriptor across mailbox deliveries. */
+    memcpy(bytes, image + read_offset, count);
+    if (upload_corrupt && read_offset > 8192) bytes[0] ^= 1;
+    esp_err_t result = monitor_ota_upload_write(upload_id(), bytes, count, access_revision);
+    assert(result == ESP_OK || result == ESP_ERR_NOT_FINISHED);
+    if (result == ESP_OK) read_offset += count;
+    memset(bytes, 0xdd, sizeof(bytes)); /* Production must copy before returning. */
 }
 static void revoke(void) { ++access_revision; }
 static void load(const char *path)
@@ -236,7 +267,39 @@ int main(int argc, char **argv)
     monitor_ota_step(); monitor_ota_network_progress(); monitor_ota_inspection_progress(true); monitor_ota_health_step(true);
     now += 2100000; monitor_ota_step(); monitor_ota_network_progress(); monitor_ota_inspection_progress(true); monitor_ota_health_step(true);
     assert(monitor_ota_mutations_allowed());
-    if (strcmp(scenario, "unconfirmed_running_image_cannot_overwrite_fallback") == 0) {
+    if (strncmp(scenario, "upload_", 7) == 0) {
+        enqueue_upload();
+        assert(monitor_ota_upload_begin("00000000000000000000000000000000", image_size, access_revision) != ESP_OK);
+        assert(monitor_ota_upload_begin(upload_id(), image_size - 1, access_revision) != ESP_OK);
+        assert(monitor_ota_upload_begin(upload_id(), image_size, access_revision + 1) != ESP_OK);
+        assert(monitor_ota_upload_begin(upload_id(), image_size, access_revision) == ESP_OK);
+        assert(monitor_ota_upload_begin(upload_id(), image_size, access_revision) != ESP_OK);
+        assert(monitor_ota_upload_finish(upload_id(), access_revision) != ESP_OK);
+        if (strcmp(scenario, "upload_mailbox_backpressure_consumes_no_extra_bytes") == 0) {
+            assert(monitor_ota_upload_write(upload_id(), image, 288, access_revision) == ESP_OK);
+            assert(monitor_ota_upload_write(upload_id(), image, 288, access_revision) == ESP_ERR_NOT_FINISHED);
+            assert(monitor_ota_upload_write(upload_id(), image, MONITOR_OTA_UPLOAD_CHUNK + 1, access_revision) == ESP_ERR_INVALID_ARG);
+            monitor_ota_upload_abort(upload_id(), access_revision);
+            monitor_ota_step(); expect_state("failed"); assert(begins == 0);
+        } else {
+            upload_feed = true;
+            if (strcmp(scenario, "upload_interruption_aborts_without_boot_selection") == 0) upload_interrupt = true;
+            else if (strcmp(scenario, "upload_digest_failure_cannot_stage") == 0) upload_corrupt = true;
+            else if (strcmp(scenario, "upload_pairing_revocation_aborts_writer") == 0) upload_revoke = true;
+            else if (strcmp(scenario, "upload_missing_sender_expires_without_flash") == 0) upload_feed = false;
+            else assert(strcmp(scenario, "upload_stream_verifies_copied_bytes_without_outbound_connection") == 0);
+            monitor_ota_step();
+            const bool success = upload_feed && !upload_interrupt && !upload_corrupt && !upload_revoke;
+            expect_state(success ? "staged" : "failed");
+            if (success) {
+                assert(written == image_size && memcmp(flash + target, image, image_size) == 0);
+                assert(monitor_ota_upload_finish(upload_id(), access_revision) == ESP_OK);
+            } else if (upload_interrupt || upload_corrupt || upload_revoke) assert(aborts == 1);
+            else assert(begins == 0 && now >= 180000000);
+        }
+        assert(opens == 0 && selections == 0 && restarts == 0);
+        protected_unchanged();
+    } else if (strcmp(scenario, "unconfirmed_running_image_cannot_overwrite_fallback") == 0) {
         safe = false; cJSON *result = command(MONITOR_OTA_STAGE, request); assert(!accepted(result)); cJSON_Delete(result);
         assert(opens == 0 && begins == 0); expect_state("idle");
     } else if (strcmp(scenario, "wrong_target_boot_or_generation_cannot_start_transfer") == 0) {

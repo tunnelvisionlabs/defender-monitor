@@ -12,6 +12,7 @@ import time
 import monitor_usb as usb
 
 PATH = "/api/v1/inspect"
+UPLOAD_PATH = "/api/v1/ota-upload"
 
 
 class Unavailable(usb.InspectionError):
@@ -122,7 +123,7 @@ class Connection:
                     packet.status != 0 or
                     not ((packet.operation in (usb.INFO, usb.IMAGE) and not packet.payload) or
                          (usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED and len(packet.payload) <= usb.CAL_JSON_MAX) or
-                         (usb.OTA_STATUS <= packet.operation <= usb.OTA_ACTIVATE and len(packet.payload) <= usb.MAX_PAYLOAD))):
+                         (usb.OTA_STATUS <= packet.operation <= usb.OTA_STAGE_UPLOAD and len(packet.payload) <= usb.MAX_PAYLOAD))):
                 raise usb.InspectionError("Wi-Fi endpoint supports bounded inspection/calibration/OTA requests only")
             self.deadline = self.clock() + 20
             self.received = 0
@@ -159,6 +160,75 @@ class Connection:
         except (ValueError, http.client.HTTPException):
             self.close()
             raise usb.InspectionError("HTTPS connection failed; confirm the address, Wi-Fi, and USB pairing status") from None
+
+    def upload_image(self, request_id, image, progress=None):
+        """One outbound, paired HTTPS POST; no listener or automatic retry.
+
+        Immutable image bytes are bounded to one application slot. Five-second
+        verified connect, twenty-second idle operations, and a 200-second total
+        bound include device backpressure and verification. A lost reply leaves
+        staging unconfirmed; the caller must inspect rather than resend.
+        """
+        if (not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id) or
+                not isinstance(image, bytes) or not 288 <= len(image) <= 3 * 1024 * 1024):
+            raise usb.InspectionError("Select a bounded immutable image and accepted upload request")
+        self.close()
+        deadline = self.clock() + 200
+        connection = VerifiedConnection(self.address, self.port, self.owner)
+        response = transport_socket = None
+        def bounded_socket():
+            remaining = deadline - self.clock()
+            if remaining <= 0:
+                raise usb.InspectionError("OTA upload deadline expired; read status before another change")
+            transport_socket.settimeout(min(20, remaining))
+        try:
+            connection.connect()
+            transport_socket = connection.sock
+            bounded_socket()
+            connection.putrequest("POST", UPLOAD_PATH, skip_host=True)
+            for name, value in {"Host": self.owner["server_name"],
+                                "Authorization": "Bearer " + self.owner["access_token"],
+                                "X-OTA-Request": request_id, "Content-Type": "application/octet-stream",
+                                "Content-Length": str(len(image)), "Connection": "close"}.items():
+                connection.putheader(name, value)
+            connection.endheaders()
+            for offset in range(0, len(image), 4096):
+                bounded_socket()
+                piece = image[offset:offset + 4096]
+                connection.send(piece)
+                if progress is not None:
+                    progress(dict(state="uploading", bytes_sent=offset + len(piece), size=len(image)))
+            bounded_socket()
+            response = connection.getresponse()
+            if response.status != 200 or response.getheader("Content-Type") != "application/json":
+                raise usb.InspectionError("OTA upload rejected; read authenticated status before another change")
+            size = response.getheader("Content-Length")
+            if size is not None and (not size.isdecimal() or int(size) > usb.MAX_PAYLOAD):
+                raise usb.InspectionError("OTA upload response exceeds its bound")
+            body = bytearray()
+            while not response.isclosed():
+                bounded_socket()
+                chunk = response.read1(min(4096, usb.MAX_PAYLOAD + 1 - len(body)))
+                if not chunk:
+                    break
+                body.extend(chunk)
+                if len(body) > usb.MAX_PAYLOAD:
+                    raise usb.InspectionError("OTA upload response exceeds its bound")
+            if response.length not in (None, 0):
+                raise usb.InspectionError("Truncated OTA upload response")
+            return bytes(body)
+        except ssl.SSLCertVerificationError:
+            raise usb.InspectionError("TLS certificate/hostname/time verification failed; check owner trust and computer clock") from None
+        except usb.InspectionError:
+            raise
+        except OSError:
+            raise Unavailable("OTA upload interrupted; read authenticated status, never repeat an uncertain upload") from None
+        except (ValueError, http.client.HTTPException):
+            raise usb.InspectionError("Malformed OTA upload response; read status before another change") from None
+        finally:
+            if response is not None:
+                response.close()
+            connection.close()
 
     def read(self, capacity):
         if self.response is None:

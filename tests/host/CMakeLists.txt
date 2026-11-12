@@ -238,6 +238,12 @@ else()
     target_compile_options(inspection_service_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(inspection_scenarios
+    upload_http_delivers_exact_body_then_reports_status
+    upload_http_authentication_precedes_body_and_claim
+    upload_http_wrong_session_precedes_body
+    upload_http_size_bound_precedes_body
+    upload_http_backpressure_preserves_pending_bytes
+    upload_http_truncated_body_aborts_stream
     pending_boot_keeps_read_only_inspection_available
     pending_boot_rejects_calibration_mutation
     authorized_activate_ota_payload_reaches_owner
@@ -341,6 +347,12 @@ else()
     target_compile_options(ota_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(ota_scenarios
+    upload_stream_verifies_copied_bytes_without_outbound_connection
+    upload_mailbox_backpressure_consumes_no_extra_bytes
+    upload_interruption_aborts_without_boot_selection
+    upload_digest_failure_cannot_stage
+    upload_pairing_revocation_aborts_writer
+    upload_missing_sender_expires_without_flash
     selection_inactive_erasure_preserves_active_guard
     selection_active_record_or_index_change_changes_guard
     selection_initial_and_invalid_inputs_are_explicit

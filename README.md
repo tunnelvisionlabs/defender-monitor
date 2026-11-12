@@ -36,8 +36,12 @@ write plans, preserves declared data regions, and confirms local startup.
 recovery from an unavailable application and interrupted installation, and cold
 startup with retained settings, calibration, and pairing.
 
-[Authenticated OTA staging](docs/ota-staging.md) transfers and verifies an
-application in the inactive slot using a temporary Windows HTTPS source.
+[Authenticated OTA staging](docs/ota-staging.md) uploads and verifies an
+application in the inactive slot over paired HTTPS, without a Windows listener
+or administrator approval. Older firmware needs a one-time upload bootstrap; the
+retained legacy pull path uses a temporary Windows HTTPS source. A physical
+upload/restart trial passed in an unelevated Windows process with the firewall
+enabled and no sender inbound allowance, retaining saved calibration.
 [Activation and startup rollback](docs/ota-updates.md) select a verified stage,
 confirm local health, and recover a failed candidate. Physical trials passed
 updates in both slots, rejection and automatic rollback, retained setup, and an

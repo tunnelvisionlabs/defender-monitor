@@ -19,18 +19,24 @@ typedef struct {
     char contract[513];
     uint32_t size, bootloader_size, generation, access_revision;
     int64_t utc_s;
+    bool upload;
     uint8_t request_digest[32];
     ota_facts_t facts;
 } stage_t;
 typedef struct {
     stage_t stage;
     uint8_t bytes[OTA_CHUNK];
+    uint8_t upload_bytes[MONITOR_OTA_UPLOAD_CHUNK];
 } workspace_t;
 static workspace_t *s_work;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static const char *s_state = "unavailable", *s_error = "not_initialized";
 static uint32_t s_generation, s_received;
 static bool s_busy, s_cancel, s_activating;
+/* Single HTTPS producer / OTA-worker consumer. Copies never hold s_lock. */
+static enum { UPLOAD_EMPTY, UPLOAD_WRITING, UPLOAD_READY, UPLOAD_READING } s_upload_slot;
+static bool s_upload_claimed, s_upload_eof, s_upload_failed;
+static size_t s_upload_count, s_upload_offset, s_upload_accepted;
 
 bool monitor_ota_mutations_allowed(void)
 {
@@ -115,23 +121,24 @@ static bool compatible(const cJSON *candidate)
         valid = cJSON_Compare(item(current, names[i]), item(candidate, names[i]), true);
     cJSON_Delete(current); return valid;
 }
-static bool stage_parse(const cJSON *root, stage_t *stage)
+static bool stage_parse(const cJSON *root, stage_t *stage, bool upload)
 {
     static const char *const names[] = {"logical_id", "boot_id", "expected_generation", "request_id", "url",
         "source_certificate", "source_token", "utc_s", "candidate"};
     static const char *const candidate_names[] = {"contract", "elf_sha256", "sha256", "size", "idf",
         "partition_table_sha256", "bootloader_sha256", "bootloader_size"};
+    static const char *const upload_names[] = {"logical_id", "boot_id", "expected_generation", "request_id", "candidate"};
     const cJSON *candidate = item(root, "candidate"), *contract = item(candidate, "contract");
     uint32_t utc = 0;
-    if (!keys(root, names, 9) || !keys(candidate, candidate_names, 8) || !compatible(contract) ||
+    if (!(upload ? keys(root, upload_names, 5) : keys(root, names, 9)) || !keys(candidate, candidate_names, 8) || !compatible(contract) ||
         !text(root, "logical_id", stage->logical, sizeof(stage->logical)) || !hex(stage->logical, 32) ||
         !text(root, "boot_id", stage->boot, sizeof(stage->boot)) || !hex(stage->boot, 32) ||
         !text(root, "request_id", stage->id, sizeof(stage->id)) || !hex(stage->id, 32) ||
         !number(root, "expected_generation", UINT32_MAX - 1, &stage->generation) ||
-        !text(root, "url", stage->url, sizeof(stage->url)) || !url_valid(stage->url) ||
+        (!upload && (!text(root, "url", stage->url, sizeof(stage->url)) || !url_valid(stage->url) ||
         !text(root, "source_certificate", stage->certificate, sizeof(stage->certificate)) ||
         !text(root, "source_token", stage->token, sizeof(stage->token)) || !hex(stage->token, 64) ||
-        !number(root, "utc_s", UINT32_MAX, &utc) || utc < 1577836800U ||
+        !number(root, "utc_s", UINT32_MAX, &utc) || utc < 1577836800U)) ||
         !text(candidate, "elf_sha256", stage->elf, sizeof(stage->elf)) || !hex(stage->elf, 64) ||
         !text(candidate, "sha256", stage->sha, sizeof(stage->sha)) || !hex(stage->sha, 64) ||
         !text(candidate, "partition_table_sha256", stage->table_sha, sizeof(stage->table_sha)) || !hex(stage->table_sha, 64) ||
@@ -141,6 +148,7 @@ static bool stage_parse(const cJSON *root, stage_t *stage)
         !number(candidate, "size", OTA_MAX_IMAGE, &stage->size) || stage->size < 288 ||
         !number(candidate, "bootloader_size", 0x8000U, &stage->bootloader_size) || stage->bootloader_size < 24) return false;
     stage->utc_s = utc;
+    stage->upload = upload;
     return cJSON_PrintPreallocated((cJSON *)contract, stage->contract, sizeof(stage->contract), false);
 }
 static void state(const char *value, const char *error)
@@ -212,7 +220,8 @@ size_t monitor_ota_request(unsigned command, const char *input, size_t length,
         return reply(output, capacity, valid, valid ? activate ? "activation_queued" : "cancel_requested" : "stale_request");
     }
     stage_t *next = heap_caps_calloc(1, sizeof(*next), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    bool valid = command == MONITOR_OTA_STAGE && next != NULL && stage_parse(root, next);
+    bool valid = (command == MONITOR_OTA_STAGE || command == MONITOR_OTA_STAGE_UPLOAD) &&
+                 next != NULL && stage_parse(root, next, command == MONITOR_OTA_STAGE_UPLOAD);
     cJSON_Delete(root);
     const char *reason = "invalid_request";
     if (valid) {
@@ -245,6 +254,8 @@ size_t monitor_ota_request(unsigned command, const char *input, size_t length,
                 if (valid) {
                     s_work->stage = *next; ++s_generation; s_received = 0; s_cancel = false; s_busy = true;
                     s_state = "queued"; s_error = "none";
+                    s_upload_slot = UPLOAD_EMPTY; s_upload_claimed = s_upload_eof = s_upload_failed = false;
+                    s_upload_count = s_upload_offset = s_upload_accepted = 0;
                 }
                 portEXIT_CRITICAL(&s_lock);
                 reason = valid ? "queued" : "stale_request";
@@ -255,9 +266,62 @@ size_t monitor_ota_request(unsigned command, const char *input, size_t length,
     if (next != NULL) { memset(next, 0, sizeof(*next)); heap_caps_free(next); }
     return reply(output, capacity, valid, reason);
 }
+/* Caller holds the lock. The random request ID binds this single stream to the
+ * owner-authorized metadata, boot, and target; a new pairing cannot inherit it. */
+static bool upload_matches(const char *id, uint32_t revision)
+{
+    return s_work != NULL && id != NULL && s_work->stage.upload && !s_activating &&
+           revision != 0 && revision == monitor_settings_access_revision() &&
+           revision == s_work->stage.access_revision && strcmp(id, s_work->stage.id) == 0;
+}
+esp_err_t monitor_ota_upload_begin(const char *id, size_t length, uint32_t revision)
+{
+    portENTER_CRITICAL(&s_lock);
+    bool valid = upload_matches(id, revision) && s_busy && !s_cancel && !s_upload_claimed &&
+                 length == s_work->stage.size;
+    if (valid) s_upload_claimed = true;
+    portEXIT_CRITICAL(&s_lock);
+    return valid ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+esp_err_t monitor_ota_upload_write(const char *id, const uint8_t *bytes, size_t length, uint32_t revision)
+{
+    if (bytes == NULL || length == 0 || length > MONITOR_OTA_UPLOAD_CHUNK) return ESP_ERR_INVALID_ARG;
+    portENTER_CRITICAL(&s_lock);
+    bool valid = upload_matches(id, revision) && s_busy && !s_cancel && s_upload_claimed &&
+                 !s_upload_failed && !s_upload_eof && length <= s_work->stage.size - s_upload_accepted;
+    bool available = s_upload_slot == UPLOAD_EMPTY;
+    if (valid && available) s_upload_slot = UPLOAD_WRITING;
+    portEXIT_CRITICAL(&s_lock);
+    if (!valid) return ESP_ERR_INVALID_STATE;
+    if (!available) return ESP_ERR_NOT_FINISHED;
+    memcpy(s_work->upload_bytes, bytes, length);
+    portENTER_CRITICAL(&s_lock);
+    s_upload_count = length; s_upload_offset = 0; s_upload_accepted += length; s_upload_slot = UPLOAD_READY;
+    portEXIT_CRITICAL(&s_lock);
+    return ESP_OK;
+}
+esp_err_t monitor_ota_upload_finish(const char *id, uint32_t revision)
+{
+    portENTER_CRITICAL(&s_lock);
+    bool valid = upload_matches(id, revision) && s_upload_claimed && !s_upload_failed && !s_cancel &&
+                 s_upload_accepted == s_work->stage.size;
+    if (valid) s_upload_eof = true;
+    const esp_err_t result = !valid ? ESP_ERR_INVALID_STATE : s_busy ? ESP_ERR_NOT_FINISHED :
+                             strcmp(s_state, "staged") == 0 ? ESP_OK : ESP_FAIL;
+    portEXIT_CRITICAL(&s_lock);
+    return result;
+}
+void monitor_ota_upload_abort(const char *id, uint32_t revision)
+{
+    portENTER_CRITICAL(&s_lock);
+    if (upload_matches(id, revision) && s_upload_claimed && s_busy) s_upload_failed = true;
+    portEXIT_CRITICAL(&s_lock);
+}
 static bool alive(int64_t deadline)
 {
-    portENTER_CRITICAL(&s_lock); const bool cancel = s_cancel; portEXIT_CRITICAL(&s_lock);
+    portENTER_CRITICAL(&s_lock);
+    const bool cancel = s_cancel || (s_work->stage.upload && s_upload_failed);
+    portEXIT_CRITICAL(&s_lock);
     return !cancel && esp_timer_get_time() < deadline && (s_activating || ota_port_online()) &&
            s_work->stage.access_revision == monitor_settings_access_revision();
 }
@@ -266,6 +330,28 @@ static int read_source(uint8_t *bytes, size_t capacity, int64_t deadline)
     /* IDF's EAGAIN consumed no bytes. Continue the same authenticated stream,
      * checking cancellation/ownership between bounded reads; never reissue GET. */
     while (alive(deadline)) {
+        if (s_work->stage.upload) {
+            portENTER_CRITICAL(&s_lock);
+            const bool failed = s_upload_failed;
+            const bool ready = s_upload_slot == UPLOAD_READY;
+            const bool eof = s_upload_eof && s_upload_slot == UPLOAD_EMPTY;
+            size_t count = ready ? s_upload_count : 0, offset = s_upload_offset;
+            if (count > capacity) count = capacity;
+            if (ready && !failed) s_upload_slot = UPLOAD_READING;
+            portEXIT_CRITICAL(&s_lock);
+            if (failed) return -1;
+            if (ready) {
+                memcpy(bytes, s_work->upload_bytes + offset, count);
+                portENTER_CRITICAL(&s_lock);
+                s_upload_count -= count; s_upload_offset += count;
+                s_upload_slot = s_upload_count ? UPLOAD_READY : UPLOAD_EMPTY;
+                portEXIT_CRITICAL(&s_lock);
+                return (int)count;
+            }
+            if (eof) return 0;
+            ota_port_yield();
+            continue;
+        }
         const int count = ota_port_read(bytes, capacity, 4000);
         if (count != OTA_READ_AGAIN) return count;
         ota_port_yield();
@@ -369,7 +455,7 @@ void monitor_ota_step(void)
         failure = "target_changed";
     }
     char server_name[64]; snprintf(server_name, sizeof(server_name), "update-%s.local", stage->id);
-    if (ok) { state("connecting", "none"); ok = ota_port_open(stage->url, stage->certificate, server_name,
+    if (ok && !stage->upload) { state("connecting", "none"); ok = ota_port_open(stage->url, stage->certificate, server_name,
         stage->token, stage->utc_s, stage->size) == ESP_OK; failure = "source_tls_or_http"; }
     size_t first = 0;
     if (ok) failure = "candidate_header_read";

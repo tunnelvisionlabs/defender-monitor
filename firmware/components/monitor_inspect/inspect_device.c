@@ -88,7 +88,7 @@ size_t inspect_device_info(char *output, size_t capacity)
         "\"exposure_control_value\":%d,\"gain_control_value\":%d},"
         "\"preview\":{\"ready\":%s,\"rendered\":%" PRIu64 ",\"state\":%d,\"pending\":%s},"
         "\"calibration\":%s,\"network\":%s,\"https\":%s,\"logical_id\":\"%s\","
-        "\"ota\":{\"protocol\":1,\"staging\":true,\"activation\":true},"
+        "\"ota\":{\"protocol\":1,\"staging\":true,\"activation\":true,\"upload\":true},"
         "\"free_internal\":%u,\"free_psram\":%u}",
         app->project_name, app->version, app->idf_ver, elf, monitor_build_contract(), boot, now,
         (int)s_chip.model, (unsigned)s_chip.revision, s_flash_bytes, (unsigned)esp_psram_get_size(),

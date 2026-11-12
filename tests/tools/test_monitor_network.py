@@ -41,6 +41,8 @@ class Peer:
                 pass
 
             def do_POST(self):
+                if self.path == network.UPLOAD_PATH:
+                    return self.do_upload()
                 raw = self.rfile.read(int(self.headers["Content-Length"]))
                 packet = usb.decode(raw.lstrip(b"\0")[:-1])
                 peer.requests.append(packet.operation)
@@ -60,7 +62,8 @@ class Peer:
                             info.update(peer.calibration.inspect_info())
                     if peer.ota is not None:
                         info.update(peer.ota.inspect_info() if hasattr(peer.ota, "inspect_info") else peer.ota.info)
-                        info["ota"] = dict(protocol=1, staging=True, activation=peer.ota.state["activation_supported"])
+                        info["ota"] = dict(protocol=1, staging=True, activation=peer.ota.state["activation_supported"],
+                                           upload=peer.ota.supports_upload)
                     if peer.behavior == "wrong_identity": info["logical_id"] = "22" * 16
                     if peer.behavior == "wrong_profile": info["contract"]["hardware_profile"] = "fictional-other-profile"
                     body = usb.encode(usb.Packet(usb.RESPONSE, usb.INFO, 0, packet.request_id, json.dumps(info).encode()))
@@ -70,7 +73,7 @@ class Peer:
                         self.close_connection = True
                         return
                     body = usb.encode(usb.Packet(usb.RESPONSE, packet.operation, 0, packet.request_id, json.dumps(reply).encode()))
-                elif usb.OTA_STATUS <= packet.operation <= usb.OTA_ACTIVATE and peer.ota is not None:
+                elif usb.OTA_STATUS <= packet.operation <= usb.OTA_STAGE_UPLOAD and peer.ota is not None:
                     reply = peer.ota.handle(packet.operation, packet.payload)
                     if reply is None:
                         self.close_connection = True
@@ -103,10 +106,48 @@ class Peer:
                     pass
                 self.close_connection = True
 
+            def do_upload(self):
+                peer.requests.append("upload")
+                authorized = self.headers.get("Authorization") == "Bearer " + owner["access_token"]
+                if not authorized or peer.behavior == "unauthorized" or peer.ota is None:
+                    self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers()
+                    self.close_connection = True
+                    return
+                assert self.headers["Content-Type"] == "application/octet-stream"
+                assert self.headers["Host"] == owner["server_name"]
+                assert self.headers.get("Transfer-Encoding") is None
+                length = int(self.headers["Content-Length"])
+                assert 288 <= length <= 3 * 1024 * 1024
+                self.connection.settimeout(5)
+                raw = self.rfile.read(length)
+                reply = peer.ota.upload(self.headers["X-OTA-Request"], raw)
+                if reply is None:
+                    self.close_connection = True
+                    return
+                body = json.dumps(reply).encode()
+                if peer.behavior == "trailing": body += b"trailing"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain" if peer.behavior == "wrong_media" else "application/json")
+                chunked = peer.behavior not in ("upload_content_length", "truncated_http")
+                if chunked:
+                    self.send_header("Transfer-Encoding", "chunked")
+                else:
+                    self.send_header("Content-Length", str(len(body) + (10 if peer.behavior == "truncated_http" else 0)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if chunked:
+                    for offset in range(0, len(body), 97):
+                        piece = body[offset:offset+97]
+                        self.wfile.write(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
+                    self.wfile.write(b"0\r\n\r\n")
+                else:
+                    self.wfile.write(body)
+                self.wfile.flush(); self.close_connection = True
+
             def assert_request(self, packet):
                 assert self.path == network.PATH and packet.kind == usb.REQUEST
                 assert (packet.payload == b"" or (peer.calibration is not None and usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED) or
-                        (peer.ota is not None and usb.OTA_STATUS <= packet.operation <= usb.OTA_ACTIVATE))
+                        (peer.ota is not None and usb.OTA_STATUS <= packet.operation <= usb.OTA_STAGE_UPLOAD))
                 assert self.headers["Content-Type"] == "application/octet-stream"
                 assert self.headers["Host"] == owner["server_name"]
 

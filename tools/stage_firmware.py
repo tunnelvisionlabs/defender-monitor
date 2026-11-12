@@ -191,8 +191,10 @@ class ImageSource:
         return f"https://{self.address}:{self.port}/application.bin"
 
 
-def stage(device, root, address, private_root, port=0, clock=time.monotonic, sleep=time.sleep,
+def stage(device, root, address=None, private_root=None, port=0, clock=time.monotonic, sleep=time.sleep,
           source_factory=ImageSource, progress=None):
+    if address is None and port != 0:
+        raise ValueError("--serve-port requires an explicit legacy --serve-address")
     candidate, image = candidate_image(root)
     info = device.inspect()
     for field in ("hardware_profile", "layout_id", "storage_abi", "rollback_bootloader", "boot_health"):
@@ -207,6 +209,25 @@ def stage(device, root, address, private_root, port=0, clock=time.monotonic, sle
     if status["state"] in ("queued", "connecting", "downloading", "verifying", "cancelling", "activating", "restarting"):
         raise usb.InspectionError("Another staging request is active; inspect or explicitly cancel it first")
     request_id = secrets.token_hex(16)
+    if address is None:
+        if info.get("ota", {}).get("upload") is not True:
+            raise usb.InspectionError("Installed firmware needs a one-time upload-capable bootstrap; use USB or explicitly select legacy --serve-address staging")
+        request = dict(logical_id=status["logical_id"], boot_id=status["boot_id"],
+                       expected_generation=status["generation"], request_id=request_id, candidate=candidate)
+        result = device.ota(usb.OTA_STAGE_UPLOAD, request)
+        if not result["accepted"]:
+            raise usb.InspectionError("Upload staging rejected: " + result["reason"])
+        if (result["request_id"] != request_id or result["candidate_elf_sha256"] != candidate["elf_sha256"] or
+                result["boot_id"] != status["boot_id"]):
+            raise usb.PeerMismatch("Upload staging session changed; no upload sent")
+        result = device.upload_ota_image(request_id, image, progress=progress)
+        if (not result["accepted"] or result["state"] != "staged" or result["request_id"] != request_id or
+                result["candidate_elf_sha256"] != candidate["elf_sha256"] or result["boot_id"] != status["boot_id"] or
+                result["received"] != len(image) or result["size"] != len(image)):
+            raise usb.InspectionError("Upload staging unconfirmed; read status before another change")
+        if progress is not None:
+            progress({key: result[key] for key in ("state", "received", "size")})
+        return result
     with source_factory(image, address, request_id, private_root, port) as source:
         request = dict(logical_id=status["logical_id"], boot_id=status["boot_id"],
                        expected_generation=status["generation"], request_id=request_id,
@@ -255,7 +276,7 @@ def main(argv=None):
     commands.add_parser("cancel")
     create = commands.add_parser("stage")
     create.add_argument("--bundle", type=Path, required=True)
-    create.add_argument("--serve-address", required=True, help="This computer's monitor-reachable IPv4 address")
+    create.add_argument("--serve-address", help="Explicit legacy pull bootstrap: this computer's monitor-reachable IPv4 address")
     create.add_argument("--serve-port", type=int, default=0)
     args = parser.parse_args(argv)
     try:
