@@ -18,6 +18,9 @@ CONFIG_MBEDTLS_HAVE_TIME_DATE=y
 CONFIG_BOOTLOADER_COMPILE_TIME_DATE=n
 # TLS and Wi-Fi have real PSRAM consumers; retain internal RAM for DMA/tasks.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# Hardware AES needs internal DMA bounce buffers even for PSRAM-backed TLS.
+# Software AES avoids starvation during concurrent inspection and OTA traffic.
+CONFIG_MBEDTLS_HARDWARE_AES=n
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # PSRAM networking defaults otherwise reserve 16 RX + 16 TX DMA buffers.
 # Six RX buffers match the aggregation window; two TX buffers bound DMA use.

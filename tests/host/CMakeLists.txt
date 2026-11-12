@@ -322,11 +322,14 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h"
     DEPENDS make_ota_fixture.py "${ota_test_build}/defender_monitor.bin"
             "${ota_test_build}/bootloader/bootloader.bin" "${ota_test_build}/partition_table/partition-table.bin"
             "${CMAKE_CURRENT_LIST_DIR}/../../tools/firmware_bundle.py")
-add_executable(ota_tests "${ota_component}/monitor_ota.c" "${ota_component}/ota_boot.c" ota_tests.c
+add_executable(ota_tests "${ota_component}/monitor_ota.c" "${ota_component}/ota_boot.c"
+    "${ota_component}/ota_selection.c" ota_tests.c
     "${MONITOR_IDF_PATH}/components/json/cJSON/cJSON.c" "${CMAKE_CURRENT_BINARY_DIR}/ota_fixture.h")
 target_include_directories(ota_tests PRIVATE "${ota_component}/include" "${ota_component}"
     "${settings_component}/include" "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_build/include"
     "${MONITOR_IDF_PATH}/components/json/cJSON" "${CMAKE_CURRENT_BINARY_DIR}" fakes)
+target_include_directories(ota_tests PRIVATE "${MONITOR_IDF_PATH}/components/bootloader_support/include"
+    "${MONITOR_IDF_PATH}/components/esp_common/include")
 target_link_libraries(ota_tests PRIVATE mbedcrypto)
 set_target_properties(ota_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 if(MSVC)
@@ -335,12 +338,23 @@ else()
     target_compile_options(ota_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(ota_scenarios
+    selection_inactive_erasure_preserves_active_guard
+    selection_active_record_or_index_change_changes_guard
+    selection_initial_and_invalid_inputs_are_explicit
     pending_startup_cannot_start_staging
     malformed_json_or_source_cannot_queue_work
     wrong_image_identity_never_erases
     new_pairing_invalidates_completed_stage
     cancelling_completed_stage_removes_readiness
     valid_image_stages_only_inactive_slot
+    full_first_buffer_stages_only_inactive_slot
+    initial_body_read_failure_never_erases
+    initial_body_timeout_continues_same_transfer
+    mid_transfer_timeout_preserves_written_prefix
+    repeated_initial_timeouts_expire_without_erasing
+    repeated_mid_transfer_timeouts_abort_without_readiness
+    cancellation_during_body_wait_never_erases
+    pairing_revocation_during_body_wait_never_erases
     alternate_running_slot_preserves_confirmed_image
     unconfirmed_running_image_cannot_overwrite_fallback
     wrong_target_boot_or_generation_cannot_start_transfer

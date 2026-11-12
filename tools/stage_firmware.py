@@ -148,8 +148,13 @@ class ImageSource:
                     deadline = time.monotonic() + 180
                     try:
                         for offset in range(0, len(source.image), 4096):
-                            if source.stopping.is_set() or time.monotonic() >= deadline:
+                            remaining = deadline - time.monotonic()
+                            if source.stopping.is_set() or remaining <= 0:
                                 break
+                            # Authenticated receivers can pause for flash work.
+                            # Keep handshake/headers short while bounding body
+                            # backpressure by both idle and total budgets.
+                            self.connection.settimeout(min(20, remaining))
                             self.wfile.write(source.image[offset:offset + 4096])
                         self.wfile.flush()
                     except OSError:
@@ -224,7 +229,18 @@ def stage(device, root, address, private_root, port=0, clock=time.monotonic, sle
             if clock() >= deadline:
                 raise usb.InspectionError("Staging deadline expired; read status before another change")
             sleep(1)
-            result = device.ota(usb.OTA_STATUS)
+            while clock() < deadline:
+                try:
+                    result = device.ota(usb.OTA_STATUS)
+                    break
+                except network.Unavailable:
+                    # Keep the one-shot image source alive while a status read
+                    # is unavailable. Never repeat STAGE or weaken peer checks.
+                    if progress is not None:
+                        progress(dict(state="status_unavailable"))
+                    sleep(1)
+            else:
+                raise usb.InspectionError("Staging deadline expired; read status before another change")
 
 
 def main(argv=None):

@@ -7,10 +7,14 @@ local software health passes. Failed health or a reset before confirmation
 returns to the previous image. No additional update credential, persistent
 journal, storage migration, or Home Assistant dependency is introduced.
 
-Compilation and automated checks establish the software paths. Physical
-acceptance, memory margins, timings, and recovery on the assembled monitor
-remain unverified under
-[#35](https://github.com/tunnelvisionlabs/defender-monitor/issues/35).
+Physical trials on the OV3660 Sense/Round Display stack passed healthy updates
+in both slots, health-deadline rejection, retained-watchdog recovery from a
+startup stall, immediate rejection, and manual RESET while pending confirmation.
+A healthy update after rollback and another beside the Defender on independent
+USB power also passed. Original pairing, identity, saved settings, and saved
+calibration were retained, with fresh capture/display progress after recovery.
+Final shroud, MQTT/Home Assistant workload, and electrical/thermal margins
+remain unverified.
 
 ## Windows operation
 

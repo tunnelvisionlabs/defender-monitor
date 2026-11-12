@@ -14,6 +14,14 @@ import monitor_usb as usb
 PATH = "/api/v1/inspect"
 
 
+class Unavailable(usb.InspectionError):
+    """A socket operation failed; a caller may retry a bounded read-only request.
+
+    This never authorizes repeating a mutation. Trust, identity, and malformed
+    protocol responses retain their distinct hard-failure behavior.
+    """
+
+
 def load_trust(path):
     path = Path(path)
     if path.stat().st_size > 8192:
@@ -145,7 +153,10 @@ class Connection:
         except usb.InspectionError:
             self.close()
             raise
-        except (OSError, ValueError, http.client.HTTPException):
+        except OSError:
+            self.close()
+            raise Unavailable("HTTPS connection failed; confirm the address, Wi-Fi, and USB pairing status") from None
+        except (ValueError, http.client.HTTPException):
             self.close()
             raise usb.InspectionError("HTTPS connection failed; confirm the address, Wi-Fi, and USB pairing status") from None
 
@@ -170,7 +181,10 @@ class Connection:
             if not data and (not self.allow_eof or not self.response.isclosed()):
                 raise usb.InspectionError("HTTPS response ended before a complete inspection result")
             return data
-        except (OSError, http.client.HTTPException):
+        except OSError:
+            self.close()
+            raise Unavailable("HTTPS response interrupted or timed out; reopen and retry") from None
+        except http.client.HTTPException:
             self.close()
             raise usb.InspectionError("HTTPS response interrupted or timed out; reopen and retry") from None
 

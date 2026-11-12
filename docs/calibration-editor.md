@@ -6,11 +6,19 @@ fixed. It uses the existing [calibration API](calibration.md); MQTT, Home
 Assistant, and OTA are not required. Owner credentials stay in the Python
 helper. The browser receives the images, profiles, and readback it needs.
 
-Automated tests and a Windows Edge trial with a fictional TLS monitor cover the
-software workflow. Computer-only correction on the actual panel, lighting,
-alignment, persistence after a physical restart, and resource margins remain
-unverified for this editor under
-[#37](https://github.com/tunnelvisionlabs/defender-monitor/issues/37).
+A mounted OV3660 Sense/Round Display trial with Windows Edge verified Wi-Fi
+snapshots, manual camera-control readback, computer-only region/segment
+correction, corner dragging and Undo, and explicit Apply/Save/export. The owner
+confirmed alignment on the round display, and dark-room OFF images retained
+separated strokes.
+
+With the editor closed, a supply-side power cycle restored the same saved
+profile, manual controls, all five regions, and every marked corner. The owner
+saw PROFILE APPLIED before post-boot inspection; authenticated reads established
+a new boot and advancing capture/display counters. The trial covered the 14 bars
+visible in OFF; seven unobserved positions remain unknown. Other panel states,
+final shrouded optics, and combined recognition/MQTT workloads remain
+unverified.
 
 ## Start the editor
 
@@ -89,12 +97,14 @@ must have those settings explicitly applied and inspected, or adopt the current
 settings, before geometry application.
 
 **Apply calibration** sends the complete valid draft temporarily and waits for
-matching post-settling application readback. It does not save to flash. **Save
-on monitor** is enabled only for a confirmed applied profile matching the draft
-that differs from the confirmed durable record. It explicitly saves and checks
-the saved revision/profile. A compatible saved profile then reloads
-independently through the existing firmware calibration behavior. The controls
-show whether the draft is local, temporarily applied, or matches saved readback.
+matching post-settling application readback. It does not save to flash. Select
+**Show applied region** after Apply to inspect the updated outlines on the round
+display. **Save on monitor** is enabled only for a confirmed applied profile
+matching the draft that differs from the confirmed durable record. It explicitly
+saves and checks the saved revision/profile. A compatible saved profile then
+reloads independently through the existing firmware calibration behavior. The
+controls show whether the draft is local, temporarily applied, or matches saved
+readback.
 
 Before a write, the helper rereads context and rejects an outdated browser
 intent. Device requests retain native boot/current-revision guards, and Save

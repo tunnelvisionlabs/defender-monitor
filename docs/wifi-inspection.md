@@ -111,12 +111,14 @@ Packets contain at most 1024 image bytes. Windows requests have a twenty-second
 deadline and response bounds of one protocol frame for INFO and 170,000 bytes
 for IMAGE. These are configured limits, not notification-latency measurements.
 
-TLS allocations and eligible Wi-Fi/LwIP data use PSRAM. DMA buffers and task
-stacks remain internal. Radio limits are six static RX, twelve dynamic RX, two
-static TX, and eight cached TX buffers, with an aggregation window of six.
-Ordinary eligible allocations over 1024 bytes prefer PSRAM. The server stack is
-10,240 bytes; its lifecycle owner uses 4096 bytes. The validation target is at
-least 16,384 free internal bytes while capture/preview advance during transfers.
+TLS allocations, eligible Wi-Fi/LwIP data, and the bounded USB packet/framing
+workspace use PSRAM. The USB driver copies through internal rings; DMA buffers
+and task stacks remain internal. Radio limits are six static RX, twelve dynamic
+RX, two static TX, and eight cached TX buffers, with an aggregation window of
+six. Ordinary eligible allocations over 1024 bytes prefer PSRAM. The server
+stack is 10,240 bytes; its lifecycle owner uses 4096 bytes. The validation
+target is at least 16,384 free internal bytes while capture/preview advance
+during transfers.
 
 Native tests exercise the real shared snapshot and HTTP authorization paths at
 camera/clock/HTTP boundaries. Python tests use real localhost TLS/HTTP peers and

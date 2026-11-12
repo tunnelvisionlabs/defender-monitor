@@ -261,6 +261,17 @@ static bool alive(int64_t deadline)
     return !cancel && esp_timer_get_time() < deadline && (s_activating || ota_port_online()) &&
            s_work->stage.access_revision == monitor_settings_access_revision();
 }
+static int read_source(uint8_t *bytes, size_t capacity, int64_t deadline)
+{
+    /* IDF's EAGAIN consumed no bytes. Continue the same authenticated stream,
+     * checking cancellation/ownership between bounded reads; never reissue GET. */
+    while (alive(deadline)) {
+        const int count = ota_port_read(bytes, capacity, 4000);
+        if (count != OTA_READ_AGAIN) return count;
+        ota_port_yield();
+    }
+    return -1;
+}
 static bool digest_matches(const uint8_t digest[32], const char *expected)
 {
     char actual[65];
@@ -361,10 +372,11 @@ void monitor_ota_step(void)
     if (ok) { state("connecting", "none"); ok = ota_port_open(stage->url, stage->certificate, server_name,
         stage->token, stage->utc_s, stage->size) == ESP_OK; failure = "source_tls_or_http"; }
     size_t first = 0;
+    if (ok) failure = "candidate_header_read";
     while (ok && first < 288) {
         ok = alive(deadline);
         if (!ok) break;
-        int count = ota_port_read(s_work->bytes + first, OTA_CHUNK - first, 4000);
+        int count = read_source(s_work->bytes + first, OTA_CHUNK - first, deadline);
         ok = count > 0 && (size_t)count <= OTA_CHUNK - first && first + (size_t)count <= stage->size;
         if (ok) first += (size_t)count;
     }
@@ -383,14 +395,14 @@ void monitor_ota_step(void)
         ota_port_yield();
         if (received == stage->size) break;
         const size_t remaining = stage->size - received;
-        int got = ota_port_read(s_work->bytes, remaining < OTA_CHUNK ? remaining : OTA_CHUNK, 4000);
+        int got = read_source(s_work->bytes, remaining < OTA_CHUNK ? remaining : OTA_CHUNK, deadline);
         ok = got > 0 && (size_t)got <= remaining && (size_t)got <= OTA_CHUNK;
         count = ok ? (size_t)got : 0;
     }
     uint8_t digest[32];
     if (mbedtls_sha256_finish(&hash, digest) != 0) { ok = false; failure = "sha256_failed"; }
     mbedtls_sha256_free(&hash);
-    if (ok) { ok = alive(deadline) && ota_port_read(s_work->bytes, 1, 4000) == 0 && digest_matches(digest, stage->sha); failure = "image_length_or_digest"; }
+    if (ok) { ok = alive(deadline) && read_source(s_work->bytes, 1, deadline) == 0 && digest_matches(digest, stage->sha); failure = "image_length_or_digest"; }
     if (ok) { state("verifying", "none"); ok = ota_port_finish() == ESP_OK; writer = false; failure = "native_image_validation"; }
     if (ok) { ok = verify_readback(deadline); failure = "flash_or_contract_verification"; }
     if (ok) { ok = alive(deadline) && ota_port_facts(stage->bootloader_size, &facts) == ESP_OK &&

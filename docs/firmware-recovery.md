@@ -1,9 +1,20 @@
 # USB recovery bench procedure
 
-This procedure and its fault artifacts are prepared for the planned USB visit.
-Manual ROM recovery, interrupted installation, actual BOOT/RESET access, and
-retention of real saved records have **not yet passed physical acceptance**.
-Offline builds and simulated installer tests do not establish those results.
+Physical trials with ESP-IDF 5.5.5 passed on the OV3660 Sense/Round Display
+assembly and prototype tray: manual ROM entry, compatible update, recovery from
+the unavailable-application fixture, recovery from an interrupted write, and
+cold startup with the original authenticated Wi-Fi pairing. Both buttons were
+reachable without removing the tray or separating boards. Final shroud access
+and electrical supply margin remain unverified.
+
+The interrupted image was read back in full and differed from the complete
+application; a failed transfer alone was not counted as an induced fault.
+Identity, configuration, and calibration partitions matched their baseline
+bytes. The SDK system NVS difference was confined to radio-calibration data.
+Decoded settings and the full saved calibration also matched after recovery.
+Restores entered through manual ROM mode required RESET without BOOT, or a
+normal power cycle, after successful flash verification. Keep that step
+available when the installer's automatic startup confirmation times out.
 
 Recovery restores a known-compatible monitor application. It does not operate
 the Defender, implement OTA, reset owner settings, or establish recognition

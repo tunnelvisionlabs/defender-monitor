@@ -84,9 +84,12 @@ flash write. Secure Boot/encrypted-download targets are rejected; security
 overrides and fuse changes are not provided. Failed preflight may leave the
 device in its ROM loader; retry the explicitly selected valid workflow or
 request a reset. An interrupted write or failed restart may require the manual
-BOOT/RESET [USB rescue procedure](firmware-recovery.md). Its controlled fault
-artifacts and bench checklist are prepared; manual access and retained real
-configuration still require the planned physical recovery trials.
+BOOT/RESET [USB rescue procedure](firmware-recovery.md). Manual recovery from an
+unavailable application and an incomplete image passed on the assembled board
+and prototype tray, with retained settings and calibration. After a manually
+entered ROM restore, a RESET without BOOT or normal power cycle was needed to
+start the verified application; an automatic confirmation timeout does not
+justify immediately repeating the flash write.
 
 If Windows assigns another port after restart, explicitly select the new port
 and inspect against the chosen bundle. The installer does not silently choose
@@ -111,8 +114,9 @@ or successful startup.
 The Windows initial installation and compatible update were exercised on the
 selected XIAO assembly with SDK 5.5.5. Both confirmed the intended application,
 a restarted session, and advancing camera/display counters. The compatible
-update wrote only the running application slot. Real saved-settings retention
-and manual ROM rescue remain separate recovery acceptance work.
+update wrote only the running application slot. The separate
+[recovery trials](firmware-recovery.md) also verified saved-settings retention,
+manual ROM rescue, and cold startup using the original Wi-Fi pairing.
 
 Two fresh build directories produced the same bootloader fingerprint with build
 timestamps disabled. Installer regression tests exercise real generated bundles

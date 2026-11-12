@@ -197,11 +197,11 @@ initial shielded 30-second trial. Proceed with prototype design on that basis;
 measure actual panel/cable clearances before final geometry. The compact cable's
 projection and bend space remain unmeasured.
 
-BOOT/RESET reachability on the assembled stack is unknown. The owner has not
-needed those controls during ordinary use; this does not establish that a
-recovery procedure is operable. Verify the actual service path during recovery
-and shroud work, recording any necessary removal and reassembly. Routine OTA
-updates retain their requirement to work without disassembly.
+The owner can reach BOOT and RESET with the complete stack on the prototype
+tray. Both manual ROM-entry sequences and return to the working application
+passed during [USB recovery](firmware-recovery.md), without tray removal or
+board separation. Final shroud service clearance remains to be checked. Routine
+OTA updates retain their requirement to work without disassembly.
 
 Published sizes are reference envelopes only: the [series guide][series] lists
 21 by 17.8 mm for the base and 15 mm height with the Sense expansion; the

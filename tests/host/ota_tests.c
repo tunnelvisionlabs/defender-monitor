@@ -1,5 +1,6 @@
 #include "monitor_ota.h"
 #include "ota_port.h"
+#include "ota_selection.h"
 #include "ota_boot_port.h"
 #include "monitor_settings.h"
 #include "cJSON.h"
@@ -19,6 +20,10 @@ static unsigned selections, restarts;
 static bool selection_failure;
 static int64_t now = 10000000, delay = 1000;
 static bool safe = true, connected = true, source_failure, short_source, digest_failure;
+static bool first_read_failure, full_first_buffer;
+static unsigned wait_reads, waits;
+static size_t wait_after;
+static bool wait_forever;
 static bool finish_failure, readback_failure, changed_selection, change_after_queue;
 static void (*yield_hook)(void);
 static char response[3072];
@@ -43,7 +48,11 @@ esp_err_t ota_port_facts(uint32_t bootloader_size, ota_facts_t *facts)
     memset(facts, 0, sizeof(*facts));
     facts->safe = safe; facts->running = running; facts->target = target; facts->target_size = OTA_MAX_IMAGE;
     strcpy(facts->table_sha256, OTA_TEST_TABLE_SHA); strcpy(facts->bootloader_sha256, OTA_TEST_BOOTLOADER_SHA);
-    memset(facts->selection_sha256, changed_selection ? 'b' : 'a', 64);
+    esp_ota_select_entry_t entries[2];
+    memcpy(&entries[0], flash + 0x10000, sizeof(entries[0]));
+    memcpy(&entries[1], flash + 0x11000, sizeof(entries[1]));
+    assert(ota_selection_fingerprint(entries, running == 0x30000 ? 0 : 1, facts->selection_sha256));
+    if (changed_selection) memset(facts->selection_sha256, 'b', 64);
     if (change_after_queue) changed_selection = true;
     return ESP_OK;
 }
@@ -64,7 +73,7 @@ esp_err_t ota_port_select(uint32_t address)
 {
     assert(address == target && address != running); ++selections;
     if (selection_failure) return ESP_FAIL;
-    memset(flash + 0x10000, 0x5a, 4096); return ESP_OK;
+    memset(flash + (running == 0x30000 ? 0x11000 : 0x10000), 0x5a, 4096); return ESP_OK;
 }
 void ota_port_restart(void) { ++restarts; }
 esp_err_t ota_port_open(const char *url, const char *cert, const char *name, const char *token, int64_t utc, size_t size)
@@ -79,12 +88,25 @@ esp_err_t ota_port_open(const char *url, const char *cert, const char *name, con
 int ota_port_read(uint8_t *bytes, size_t capacity, unsigned timeout_ms)
 {
     assert(timeout_ms > 0 && timeout_ms <= 4000 && capacity <= OTA_CHUNK);
+    if (first_read_failure && read_offset == 0) return -1;
+    if ((wait_reads || wait_forever) && read_offset >= wait_after) {
+        if (wait_reads) --wait_reads;
+        ++waits;
+        /* SDK EAGAIN consumes no bytes after the native timeout. Preserve the
+         * already written prefix while the real worker decides whether to wait. */
+        assert(written == read_offset);
+        assert(memcmp(flash + target, image, written) == 0);
+        now += (int64_t)timeout_ms * 1000;
+        return OTA_READ_AGAIN;
+    }
     size_t end = short_source ? image_size / 2 : image_size;
     size_t count = end - read_offset;
     if (count > capacity) count = capacity;
     /* Split the app descriptor and later body at a real transport boundary. */
-    if (count > 997) count = 997;
-    if (read_offset == 0 && count > 17) count = 17;
+    if (!full_first_buffer || read_offset != 0) {
+        if (count > 997) count = 997;
+        if (read_offset == 0 && count > 17) count = 17;
+    }
     memcpy(bytes, image + read_offset, count);
     if (digest_failure && read_offset > 4096 && count) bytes[0] ^= 1;
     read_offset += count; return (int)count;
@@ -92,7 +114,11 @@ int ota_port_read(uint8_t *bytes, size_t capacity, unsigned timeout_ms)
 void ota_port_close(void) {}
 esp_err_t ota_port_begin(uint32_t address)
 {
-    assert(address == target && address != running); ++begins; written = 0; return ESP_OK;
+    assert(address == target && address != running);
+    /* IDF 5.5.5 invalidates the old inactive OTA-data sector when reusing a
+     * slot. The current confirmed record remains the fallback throughout. */
+    memset(flash + (running == 0x30000 ? 0x11000 : 0x10000), 0xff, 4096);
+    ++begins; written = 0; return ESP_OK;
 }
 esp_err_t ota_port_write(const uint8_t *bytes, size_t length)
 {
@@ -154,14 +180,51 @@ static void load(const char *path)
 static void protected_unchanged(void)
 {
     assert(memcmp(flash, original, 0x10000) == 0);
-    if (restarts == 0) assert(memcmp(flash + 0x10000, original + 0x10000, 0x2000) == 0);
+    const size_t active = running == 0x30000 ? 0x10000 : 0x11000;
+    const size_t inactive = running == 0x30000 ? 0x11000 : 0x10000;
+    assert(memcmp(flash + active, original + active, 4096) == 0);
+    if (begins == 0) assert(memcmp(flash + inactive, original + inactive, 4096) == 0);
+    else if (restarts == 0) for (size_t i = 0; i < 4096; ++i) assert(flash[inactive + i] == 0xff);
     assert(memcmp(flash + 0x12000, original + 0x12000, target - 0x12000) == 0);
     assert(memcmp(flash + target + OTA_MAX_IMAGE, original + target + OTA_MAX_IMAGE,
                   sizeof(flash) - target - OTA_MAX_IMAGE) == 0);
 }
+static void selection_case(const char *scenario)
+{
+    /* Selection/CRC validity is supplied by the SDK caller. Exercise the
+     * production binding after that decision, using its real record type. */
+    esp_ota_select_entry_t entries[2] = {{.ota_seq = 3, .ota_state = ESP_OTA_IMG_VALID},
+                                         {.ota_seq = 2, .ota_state = ESP_OTA_IMG_VALID}};
+    char before[65], after[65];
+    assert(ota_selection_fingerprint(entries, 0, before));
+    if (strcmp(scenario, "selection_inactive_erasure_preserves_active_guard") == 0) {
+        memset(&entries[1], 0xff, sizeof(entries[1]));
+        assert(ota_selection_fingerprint(entries, 0, after));
+        assert(strcmp(before, after) == 0);
+    } else if (strcmp(scenario, "selection_active_record_or_index_change_changes_guard") == 0) {
+        entries[0].ota_seq += 2;
+        assert(ota_selection_fingerprint(entries, 0, after));
+        assert(strcmp(before, after) != 0);
+        entries[1] = entries[0];
+        assert(ota_selection_fingerprint(entries, 1, before));
+        assert(strcmp(before, after) != 0);
+        entries[0].ota_state = ESP_OTA_IMG_PENDING_VERIFY;
+        assert(ota_selection_fingerprint(entries, 0, before));
+        assert(strcmp(before, after) != 0);
+    } else {
+        assert(strcmp(scenario, "selection_initial_and_invalid_inputs_are_explicit") == 0);
+        assert(!ota_selection_fingerprint(entries, -1, after) && after[0] == 0);
+        memset(entries, 0xff, sizeof(entries));
+        assert(ota_selection_fingerprint(entries, -1, after));
+        assert(!ota_selection_fingerprint(entries, 2, after) && after[0] == 0);
+        assert(!ota_selection_fingerprint(NULL, 0, after) && after[0] == 0);
+        assert(!ota_selection_fingerprint(entries, 0, NULL));
+    }
+}
 int main(int argc, char **argv)
 {
     assert(argc == 2); const char *scenario = argv[1];
+    if (strncmp(scenario, "selection_", 10) == 0) { selection_case(scenario); return 0; }
     load(OTA_TEST_IMAGE);
     memset(flash, 0xa5, sizeof(flash)); memcpy(original, flash, sizeof(flash));
     request = cJSON_Parse(OTA_TEST_REQUEST); assert(request); assert(monitor_ota_init() == ESP_OK);
@@ -235,6 +298,19 @@ int main(int argc, char **argv)
             cJSON_SetValuestring(cJSON_GetObjectItem(candidate, "sha256"), OTA_TEST_BAD_SHA);
             cJSON_SetNumberValue(cJSON_GetObjectItem(candidate, "size"), (double)image_size);
         }
+        if (strcmp(scenario, "initial_body_read_failure_never_erases") == 0) first_read_failure = true;
+        if (strcmp(scenario, "full_first_buffer_stages_only_inactive_slot") == 0) full_first_buffer = true;
+        const bool initial_wait = strcmp(scenario, "initial_body_timeout_continues_same_transfer") == 0;
+        const bool middle_wait = strcmp(scenario, "mid_transfer_timeout_preserves_written_prefix") == 0;
+        const bool initial_expiry = strcmp(scenario, "repeated_initial_timeouts_expire_without_erasing") == 0;
+        const bool middle_expiry = strcmp(scenario, "repeated_mid_transfer_timeouts_abort_without_readiness") == 0;
+        const bool wait_cancel = strcmp(scenario, "cancellation_during_body_wait_never_erases") == 0;
+        const bool wait_revoke = strcmp(scenario, "pairing_revocation_during_body_wait_never_erases") == 0;
+        if (initial_wait || middle_wait || wait_cancel || wait_revoke) wait_reads = 2;
+        if (middle_wait || middle_expiry) wait_after = 8192;
+        if (initial_expiry || middle_expiry) wait_forever = true;
+        if (wait_cancel) yield_hook = cancel;
+        if (wait_revoke) yield_hook = revoke;
         enqueue();
         if (strcmp(scenario, "duplicate_and_overlapping_requests_do_not_restart_transfer") == 0) {
             enqueue();
@@ -249,8 +325,11 @@ int main(int argc, char **argv)
         if (strcmp(scenario, "queued_target_change_prevents_flash_write") == 0) changed_selection = true;
         if (strcmp(scenario, "queued_pairing_change_prevents_transfer") == 0) ++access_revision;
         if (strcmp(scenario, "queued_cancellation_never_connects") == 0) cancel();
+        const int64_t transfer_started = now;
         monitor_ota_step();
         const bool success = strcmp(scenario, "valid_image_stages_only_inactive_slot") == 0 ||
+                             strcmp(scenario, "full_first_buffer_stages_only_inactive_slot") == 0 ||
+                             initial_wait || middle_wait ||
                              strcmp(scenario, "alternate_running_slot_preserves_confirmed_image") == 0 ||
                              strcmp(scenario, "new_pairing_invalidates_completed_stage") == 0 ||
                              strcmp(scenario, "cancelling_completed_stage_removes_readiness") == 0 ||
@@ -259,6 +338,7 @@ int main(int argc, char **argv)
         if (success) {
             expect_state("staged"); assert(begins == 1 && finishes == 1 && aborts == 0);
             assert(memcmp(flash + target, image, image_size) == 0);
+            if (initial_wait || middle_wait) assert(opens == 1 && waits == 2 && wait_reads == 0);
             enqueue(); monitor_ota_step(); assert(begins == 1);
             now = (now / 4000000 + 1) * 4000000;
             char title[25], detail[25]; assert(monitor_ota_display(title, detail)); assert(strcmp(title, "OTA STAGED") == 0);
@@ -295,7 +375,19 @@ int main(int argc, char **argv)
             }
         } else {
             expect_state(strstr(scenario, "cancellation") ? "cancelled" : "failed");
+            if (first_read_failure) {
+                cJSON *status = command(MONITOR_OTA_STATUS, NULL);
+                assert(strcmp(cJSON_GetObjectItem(status, "error")->valuestring, "candidate_header_read") == 0);
+                assert(begins == 0 && writes == 0);
+                cJSON_Delete(status);
+            }
             if (source_failure || strstr(scenario, "queued_") || strstr(scenario, "tls_")) assert(begins == 0);
+            if (initial_expiry || middle_expiry) {
+                assert(now - transfer_started >= OTA_DEADLINE_US && now - transfer_started < OTA_DEADLINE_US + 5000000);
+                assert(opens == 1 && waits > 0 && finishes == 0 && restarts == 0);
+                assert(begins == (middle_expiry ? 1U : 0U) && aborts == begins);
+            }
+            if (wait_cancel || wait_revoke) assert(opens == 1 && waits == 1 && begins == 0 && writes == 0);
             if (strcmp(scenario, "wrong_image_identity_never_erases") == 0) assert(begins == 0);
             if (short_source || digest_failure || yield_hook == revoke) assert(finishes == 0);
         }

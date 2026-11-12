@@ -64,20 +64,22 @@ and the bootloader has rollback support. See
 [firmware bundles](firmware-bundles.md) for packaging and Windows use.
 [OTA staging](ota-staging.md),
 [activation, and local-health rollback](ota-updates.md) are implemented with
-automated coverage. Their physical acceptance remains pending. Startup retains
-the bootloader's 60-second RTC watchdog until local health passes; existing
-generated configurations need refreshed defaults. The
-[USB recovery procedure](firmware-recovery.md) and isolated fault artifacts are
-prepared for separate physical acceptance.
+automated coverage and passed assembled-board and in-place trials. Startup
+retains the bootloader's 60-second RTC watchdog until local health passes;
+existing generated configurations need refreshed defaults. The
+[USB recovery procedure](firmware-recovery.md) and isolated fault artifacts
+passed the assembled-board recovery and retained-configuration trials. Final
+shroud service access remains a separate hardware check.
 
 Use the [Windows installer](firmware-installation.md) for explicit-target USB
 installation and compatible updates. Routine build/test/package commands do not
 run it. Fresh configurations disable bootloader compile timestamps so known
 bootloader fingerprints remain comparable across application builds.
 
-An existing `firmware/sdkconfig` overrides changed defaults. Refresh an old
-scaffold build using a new ignored configuration/build directory, preserving the
-old generated files:
+An existing `firmware/sdkconfig` overrides changed defaults, including the
+software AES setting needed for concurrent inspection and OTA. Refresh an old
+build using a new ignored configuration/build directory, preserving the old
+generated files:
 
 ```powershell
 $captureBuild = Join-Path (Get-Location) ".cache/firmware-capture"

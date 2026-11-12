@@ -1,4 +1,5 @@
 #include "ota_port.h"
+#include "ota_selection.h"
 #include "monitor_build.h"
 #include "monitor_camera.h"
 #include "monitor_settings.h"
@@ -9,6 +10,7 @@
 #include <sys/time.h>
 #include "esp_flash.h"
 #include "esp_flash_partitions.h"
+#include "bootloader_common.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -80,6 +82,11 @@ esp_err_t ota_port_facts(uint32_t bootloader_size, ota_facts_t *facts)
         (target->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_0 && target->subtype != ESP_PARTITION_SUBTYPE_APP_OTA_1) ||
         esp_partition_get_sha256(metadata, before) != ESP_OK) return ESP_ERR_INVALID_STATE;
     const esp_partition_t *boot = esp_ota_get_boot_partition();
+    esp_ota_select_entry_t entries[2];
+    if (esp_partition_read(metadata, 0, &entries[0], sizeof(entries[0])) != ESP_OK ||
+        esp_partition_read(metadata, metadata->erase_size, &entries[1], sizeof(entries[1])) != ESP_OK)
+        return ESP_FAIL;
+    const int active = bootloader_common_get_active_otadata(entries);
     esp_ota_img_states_t state;
     esp_err_t state_error = esp_ota_get_state_partition(running, &state);
     bool safe = state_error == ESP_OK && (state == ESP_OTA_IMG_VALID || state == ESP_OTA_IMG_UNDEFINED);
@@ -93,7 +100,10 @@ esp_err_t ota_port_facts(uint32_t bootloader_size, ota_facts_t *facts)
     if (esp_partition_get_sha256(metadata, after) != ESP_OK || memcmp(before, after, 32) != 0) return ESP_ERR_INVALID_STATE;
     facts->safe = safe && boot != NULL && boot->address == running->address;
     facts->running = running->address; facts->target = target->address; facts->target_size = target->size;
-    for (size_t i = 0; i < sizeof(before); ++i) snprintf(facts->selection_sha256 + 2 * i, 3, "%02x", before[i]);
+    /* esp_ota_begin erases the inactive metadata sector before reusing its app.
+     * Bind the active SDK record; whole-partition hashes above only establish a
+     * coherent snapshot. The selected/running slot and native state stay checked. */
+    if (!ota_selection_fingerprint(entries, active, facts->selection_sha256)) return ESP_ERR_INVALID_STATE;
     esp_err_t error = flash_digest(CONFIG_PARTITION_TABLE_OFFSET, ESP_PARTITION_TABLE_MAX_LEN, facts->table_sha256);
     return error == ESP_OK ? flash_digest(0, bootloader_size, facts->bootloader_sha256) : error;
 }
@@ -142,17 +152,37 @@ esp_err_t ota_port_open(const char *url, const char *certificate, const char *se
     esp_err_t error = esp_http_client_set_header(s_http, "Authorization", authorization);
     memset(authorization, 0, sizeof(authorization));
     if (error == ESP_OK) error = esp_http_client_open(s_http, 0);
-    if (error != ESP_OK) return error;
+    if (error != ESP_OK) {
+        int tls_code = 0, tls_flags = 0;
+        const esp_err_t tls_error = esp_http_client_get_and_clear_last_tls_error(s_http, &tls_code, &tls_flags);
+        /* SDK text can include the private source route. Numeric diagnostics
+         * distinguish connection, allocation, and verification failures safely. */
+        ESP_LOGW("monitor_ota", "source_open sdk=%d socket=%d tls=%d code=%d flags=%d",
+                 (int)error, esp_http_client_get_errno(s_http), (int)tls_error, tls_code, tls_flags);
+        return error;
+    }
     int64_t length = esp_http_client_fetch_headers(s_http);
-    return length == (int64_t)size && !esp_http_client_is_chunked_response(s_http) &&
-           esp_http_client_get_status_code(s_http) == 200 && s_media_type ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    const bool chunked = esp_http_client_is_chunked_response(s_http);
+    const int status = esp_http_client_get_status_code(s_http);
+    const bool valid = length == (int64_t)size && !chunked && status == 200 && s_media_type;
+    if (!valid) ESP_LOGW("monitor_ota", "source_headers length=%lld expected=%u status=%d media=%d chunked=%d",
+                         (long long)length, (unsigned)size, status, s_media_type, chunked);
+    return valid ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 int ota_port_read(uint8_t *output, size_t capacity, unsigned timeout_ms)
 {
     if (s_http == NULL || capacity > OTA_CHUNK) return -1;
     esp_http_client_set_timeout_ms(s_http, (int)timeout_ms);
     int count = esp_http_client_read(s_http, (char *)output, (int)capacity);
-    if (count == 0 && !esp_http_client_is_complete_data_received(s_http)) return -1;
+    if (count == -ESP_ERR_HTTP_EAGAIN) return OTA_READ_AGAIN;
+    const bool complete = esp_http_client_is_complete_data_received(s_http);
+    if (count < 0 || (count == 0 && !complete)) {
+        int tls_code = 0, tls_flags = 0;
+        const esp_err_t tls_error = esp_http_client_get_and_clear_last_tls_error(s_http, &tls_code, &tls_flags);
+        ESP_LOGW("monitor_ota", "source_read bytes=%d complete=%d socket=%d tls=%d code=%d flags=%d",
+                 count, complete, esp_http_client_get_errno(s_http), (int)tls_error, tls_code, tls_flags);
+    }
+    if (count == 0 && !complete) return -1;
     return count;
 }
 void ota_port_close(void)

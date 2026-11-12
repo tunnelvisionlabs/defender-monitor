@@ -234,7 +234,7 @@ segment corner. The owner saw PROFILE APPLIED before the first post-boot client
 inspection. Capture/preview counters advanced with zero reported capture
 failures. A separated LED reference was selectable from the reloaded geometry,
 then normal preview was restored. Startup and local viewing did not require a
-running computer helper; entering an alignment view currently uses a command.
+running computer helper; a remote command selected the alignment view.
 
 During the desk polygon-command trial, the lowest observed free internal memory
 was 18,528 bytes against the 16,384-byte trial target. Observed minimum free

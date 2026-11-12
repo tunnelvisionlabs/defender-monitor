@@ -7,12 +7,12 @@ transfer and flash readback before reporting `staged`.
 [Activation, local health, and rollback](ota-updates.md) are separate explicit
 operations; staging alone never restarts the monitor.
 
-The implementation compiles and has automated coverage with fictional peers.
-Physical staging and resource/response measurements on the actual assembly are
-pending in
-[#34](https://github.com/tunnelvisionlabs/defender-monitor/issues/34). The
-currently installed pre-OTA firmware cannot accept these commands; hardware
-installation and testing remain part of the USB visit.
+Bench trials on the OV3660 Sense/Round Display assembly passed authenticated
+staging, corrupted-image rejection, interrupted transfer, cancellation, and
+saved-calibration retention. Older pre-OTA installations require the USB
+bootstrap described in [activation](ota-updates.md). Final shroud, MQTT/Home
+Assistant workload, and electrical/thermal margins remain separate acceptance
+work.
 
 ## Windows workflow
 
@@ -26,7 +26,14 @@ The monitor pulls the image from a temporary HTTPS server on the computer. Pick
 the computer's local IPv4 address that the monitor can reach. Windows firewall
 access for that listener is required; there is no automatic firewall change or
 network discovery. Use an explicit `--serve-port` if a fixed firewall rule needs
-one; zero chooses an available port. The addresses below are fictional:
+one; zero chooses an available port.
+
+For Windows application rules, check the running Python interpreter as well as
+its virtual-environment launcher, any existing explicit inbound block, and
+whether the selected port is already occupied. These can prevent the monitor
+from reaching the source even when outbound inspection works.
+
+The addresses below are fictional:
 
 ```powershell
 $profile = "xiao-esp32s3-sense-ov3660-round-display"
@@ -80,9 +87,12 @@ request supplies UTC seconds for those validity checks; the Windows clock must
 be correct. Acquisition age continues using monotonic time. No certificate
 bypass or permanent update credential is provisioned. The source permits one
 authenticated image GET, with no redirects, file browser, or arbitrary path
-access. Its private key files live in a temporary directory under ignored
-`local/` and are removed during normal cleanup. Windows directory ACLs remain
-the owner's responsibility, as in setup.
+access. Handshake/request socket timeouts are four seconds. Authenticated body
+writes allow a twenty-second receiver pause, capped by the remaining 180-second
+source deadline, so flash work does not inherit the short handshake timeout. Its
+private key files live in a temporary directory under ignored `local/` and are
+removed during normal cleanup. Windows directory ACLs remain the owner's
+responsibility, as in setup.
 
 Trust is in the owner-selected source and artifact. Bundle hashes establish
 integrity; this workflow does not authenticate a vendor release signature or
@@ -95,7 +105,12 @@ contract; this workflow performs no schema migration. An unconfirmed running
 image cannot overwrite its fallback. The downloaded application descriptor must
 match project, version, SDK, and intended ELF digest. Complete file SHA-256,
 native image validation, flash readback, and the unique embedded release
-contract must all agree before readiness. Only application bytes are written.
+contract must all agree before readiness. Image writes stay in the inactive
+application partition. ESP-IDF also clears that slot's old inactive boot record
+when reusing it; the running image's active boot record and effective selection
+remain unchanged. The raw OTA-metadata digest can therefore change during
+staging. Transfer/activation guards bind the active SDK-selected record rather
+than rejecting this expected inactive-record cleanup.
 
 ## Bounds and status contract
 
@@ -112,9 +127,19 @@ There is one worker, one queued/active stage, a 4 KiB transfer buffer, and a
 6,144-byte worker stack target. The application limit is 3 MiB per slot; source
 certificates are limited to 1,200 bytes. Transfer and verification have a
 180-second monotonic budget, checked between native calls; network I/O uses a
-four-second native timeout. The helper allows 200 seconds of polling. No
-transfer retry, resume, or redirect is automatic. SDK/TLS allocations are
-additional costs; these bounds are not measured hardware memory margins.
+four-second native timeout. A temporary no-data timeout continues reading the
+same stream after checking cancellation, ownership, and the total deadline;
+connection errors and incomplete EOF remain failures. The helper allows 200
+seconds of polling and keeps its image source open across temporary status-read
+connection failures. Trust, identity, and malformed-response failures stop it;
+an unavailable read never establishes success. No new transfer, resume, or
+redirect is automatic. SDK/TLS allocations are additional costs; these bounds
+are not measured hardware memory margins.
+
+With camera, display, paired HTTPS, and OTA active in the assembled trials, the
+smallest reported internal free heap was 17,304 bytes against a 16,384-byte
+acceptance target. The smallest observed OTA-worker stack margin was 2,300
+bytes. These measurements cover the tested workload with MQTT unconfigured.
 
 Status distinguishes `idle`, `queued`, `connecting`, `downloading`, `verifying`,
 `staged`, `cancelling`, `cancelled`, `failed`, and initialization
@@ -124,8 +149,9 @@ headroom. Source routes, certificates, and tokens are not returned. The local
 display shows OTA state, percentage, and `current>candidate` ELF prefixes, or a
 short failure reason. It alternates with network state/address every two seconds
 so the service address remains accessible. This feedback does not renew camera
-freshness. Flash operations can briefly interrupt acquisition; unchanged cached
-pixels do not become fresh evidence.
+freshness. Flash work can interrupt acquisition: reported camera-source age
+reached 27.1 seconds during the assembled trials. Allow for capture gaps during
+updates; unchanged cached pixels do not become fresh evidence.
 
 ## Automated verification
 

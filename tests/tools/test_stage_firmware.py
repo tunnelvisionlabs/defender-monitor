@@ -11,6 +11,7 @@ import socket
 import ssl
 import sys
 import tempfile
+import time
 import unittest
 from urllib.parse import urlsplit
 
@@ -36,8 +37,12 @@ class Device:
         self.commands, self.pending, self.image = [], None, None
         self.drop_stage = self.change_boot = self.fail_transfer = False
         self.malformed = False
+        self.drop_status = 0
 
     def handle(self, operation, payload):
+        if operation == usb.OTA_STATUS and self.pending is not None and self.drop_status:
+            self.drop_status -= 1
+            return None
         if operation == usb.OTA_STAGE:
             value = json.loads(payload)
             self.commands.append((operation, value))
@@ -115,6 +120,32 @@ class StagingTests(unittest.TestCase):
         self.assertEqual(len(self.device.commands), 1)
         self.assertEqual(list(self.private.iterdir()), [])
 
+    def test_lost_status_reply_keeps_source_alive_without_repeating_stage(self):
+        self.device.drop_status = 1
+        events = []
+        result = staging.stage(self.client, self.root, "127.0.0.1", self.private,
+                               sleep=lambda _: None, progress=events.append)
+        self.assertEqual(result["state"], "staged")
+        self.assertEqual(self.device.image, staging.candidate_image(self.root)[1])
+        self.assertIn(dict(state="status_unavailable"), events)
+        self.assertEqual([op for op, _ in self.device.commands], [usb.OTA_STAGE])
+        self.assertEqual(list(self.private.iterdir()), [])
+
+    def test_unreachable_status_expires_without_repeating_stage_or_claiming_success(self):
+        self.device.drop_status = 1000
+        now = [0.0]
+
+        def advance(seconds):
+            now[0] += seconds
+
+        with self.assertRaisesRegex(usb.InspectionError, "deadline expired"):
+            staging.stage(self.client, self.root, "127.0.0.1", self.private,
+                          clock=lambda: now[0], sleep=advance)
+        self.assertGreaterEqual(now[0], 200)
+        self.assertEqual([op for op, _ in self.device.commands], [usb.OTA_STAGE])
+        self.assertIsNone(self.device.image)
+        self.assertEqual(list(self.private.iterdir()), [])
+
     def test_changed_boot_during_polling_cannot_confirm_staging(self):
         self.device.change_boot = True
         with self.assertRaises(usb.InspectionError):
@@ -171,6 +202,26 @@ class StagingTests(unittest.TestCase):
                     connection.connect()
             self.assertEqual(source.requests, 0)
             self.assertFalse(source.claimed)
+
+    def test_authenticated_reader_can_pause_for_flash_work_and_receive_complete_image(self):
+        image = bytes(range(256)) * (3 * 1024 * 1024 // 256)
+        with staging.ImageSource(image, "127.0.0.1", "33" * 16, self.private) as source:
+            context = ssl.create_default_context(cadata=source.certificate.decode("ascii"))
+            with socket.socket() as raw:
+                # A small receive window makes the real TLS source encounter
+                # backpressure while the reader models a flash-operation pause.
+                raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
+                raw.settimeout(30)
+                raw.connect(("127.0.0.1", source.port))
+                with context.wrap_socket(raw, server_hostname="update-" + source.request_id + ".local") as connection:
+                    connection.sendall(("GET /application.bin HTTP/1.1\r\nHost: source\r\n"
+                                        "Authorization: Bearer " + source.token + "\r\nConnection: close\r\n\r\n").encode("ascii"))
+                    response = http.client.HTTPResponse(connection)
+                    response.begin()
+                    self.assertEqual(response.status, 200)
+                    time.sleep(6)
+                    connection.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024 * 1024)
+                    self.assertEqual(response.read(), image)
 
     def test_plaintext_client_cannot_obtain_the_image(self):
         _, image = staging.candidate_image(self.root)
