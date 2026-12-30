@@ -16,6 +16,9 @@ struct CycleResult {
   // after confirmation. An observed run without a rise has no start time.
   std::optional<uint64_t> endpoint_ms;
   bool recovered = false, sustained = false, high_idle = false;
+  // When recovered, uptime of the level that first proved filling. It
+  // can precede the endpoint even when both are reported in one pass.
+  uint64_t recovered_at_ms = 0;
 };
 
 inline const char *operating_name(OperatingState state) {
@@ -62,6 +65,12 @@ class RefillCycle {
   // A fault can mask the low return in the displayed operating state.
   // A recovered shutdown uses its own frozen pressure settings.
   bool off() const { return off_; }
+
+  // On this pass a radar report can still replace the cached level at
+  // the same surge timestamp. Wait before acting on that old level.
+  bool awaiting_surge_level(uint64_t now) const {
+    return candidate_ && candidate_surge_ && sample_ == now && level_.observed_at_ms != sample_;
+  }
 
   // Call after update on the same pass. A missed startup has no raw
   // pressure phase. Retire a filling fit at its observed shutdown without
@@ -139,6 +148,13 @@ class RefillCycle {
       result_.sustained = false;
     }
     if (valid) {
+      // A radar callback can run just ahead of a conversion in the same
+      // millisecond. Settle that report once a tie is no longer possible,
+      // or let the tied pressure decide whether filling was supported.
+      const bool pending = candidate_ && sample_ && level_.observed_at_ms &&
+                           *level_.observed_at_ms > *sample_;
+      if (pending && *level_.observed_at_ms < (conversion ? at : now))
+        recover_if_rising(level_, *sample_);
       const bool before = conversion && fresh && *observation < at;
       const bool between = before && !gap && sample_ && *observation >= *sample_;
       const bool covered = between && previous_high_;
@@ -155,6 +171,7 @@ class RefillCycle {
         const bool later = fresh && *observation > at;
         const auto &current = later ? level_ : level;
         on_pressure(diag, pressure, current, fresh && *observation == at);
+        if (pending && level_.observed_at_ms == at) recover_if_rising(level_, at);
       }
       if (can_recover_ && !candidate_ && radar_high_pressure(diag.sample_psi()) && !lost) {
         candidate_ = true;
@@ -174,7 +191,8 @@ class RefillCycle {
         if (conversion && fresh && *observation <= at) accept(level);
       }
       if (fresh && (!conversion || *observation > at)) accept(level);
-      if (fresh && !before) recover_if_rising(level, at);
+      if (fresh && !before && (*observation <= at || *observation < now || candidate_surge_))
+        recover_if_rising(level, at);
     }
     sample_ = at;
     previous_high_ = valid && radar_high_pressure(diag.sample_psi());
@@ -238,6 +256,7 @@ class RefillCycle {
     candidate_ = can_recover_ = false;
     active_ = engaged_ = true;
     result_ = {State::Running, Outcome::InProgress, std::nullopt, true};
+    result_.recovered_at_ms = *level.observed_at_ms;
     recovered_flush_ = {};
     if (candidate_surge_) begin_recovered_flush(at, level);
   }
@@ -263,7 +282,7 @@ class RefillCycle {
     }
     // A level tied with a witnessed surge can still prove renewed filling.
     // A level tied with a drop out of high pressure cannot.
-    const bool pending_stop = simultaneous && candidate_ && attempt_ && phase == Phase::Pause;
+    if (candidate_ && attempt_ && phase == Phase::Pause) candidate_surge_ = true;
     // A witnessed start, shutdown, flush, or idle takes precedence.
     if (phase != Phase::Unknown) {
       can_recover_ = false;
@@ -273,7 +292,8 @@ class RefillCycle {
       pressure.allow_recovered_retry();
       lost_fill_idle_.reset();
     }
-    if (!can_recover_ || !radar_high_pressure(diag.sample_psi())) candidate_ = false;
+    if ((!can_recover_ && !candidate_surge_) || !radar_high_pressure(diag.sample_psi()))
+      candidate_ = false;
     // Without a startup trace, accumulate the same bounded rise history
     // while waiting for the radar. A surge alone never establishes a stop.
     if (candidate_ && !attempt_)
@@ -288,7 +308,7 @@ class RefillCycle {
     }
     // Include the level exactly at engagement or shutdown, before closing
     // the interval. An idle baseline is handled after mapping the phase.
-    if (simultaneous && supported(level) && (engaged_ || candidate_ || pending_stop))
+    if (simultaneous && supported(level) && (engaged_ || candidate_))
       levels_.observe(at, level.available_gallons);
 
     // The original detector has the whole post-gap pressure history,
@@ -312,10 +332,6 @@ class RefillCycle {
           result_.state = State::Fault;
           break;
         case Phase::Pause:
-          if (pending_stop && levels_.rising()) {
-            active_ = true;
-            result_.recovered = true;
-          }
           finish(at, level);
           result_.state = State::WaitingForFlush;
           break;
@@ -347,7 +363,7 @@ class RefillCycle {
 
   void begin_recovered_flush(uint64_t at, const TankLevel &level) {
     finish(at, level);
-    recovered_flush_.begin(0);
+    if (!attempt_) recovered_flush_.begin(0);
     result_.state = result_.outcome == Outcome::Interrupted ? State::Fault : State::WaitingForFlush;
   }
 

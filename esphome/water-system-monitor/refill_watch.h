@@ -74,15 +74,23 @@ class RefillWatch {
       if (stop_pending_ && requested_.value_or(false) && !due_) watch_after_gap_ = true;
       if (run.outcome == RefillOutcome::Interrupted) interrupted_at_ = run.endpoint_ms;
     }
+    // A tied radar report can establish the endpoint on a later pass
+    // without a new conversion. Consume even an unsupported stop once.
+    const bool new_endpoint = run.endpoint_ms && run.endpoint_ms != seen_endpoint_;
+    if (new_endpoint) seen_endpoint_ = run.endpoint_ms;
+    const bool completion = new_endpoint && run.outcome == RefillOutcome::Completed;
+
     // Remember what a later gap could hide. An outstanding request can
     // outlive an ambiguous but witnessed stop. A gap during idle cannot
     // turn that request into an overdue refill above the start level.
     if (valid) {
-      // Recovery and shutdown can share a pass, so we may never see
-      // InProgress. Establish the request and retire the hidden-stop
-      // fallback once, without erasing an earlier deadline or alarm.
-      if (run.recovered && run.endpoint_ms == sampled && sampled != last_pressure_ &&
-          run.outcome != RefillOutcome::Completed && !due_ && !latched_)
+      // Process a proven earlier recovery before the stop, even if we
+      // never saw InProgress. A tie can establish a request but cannot
+      // cancel an existing deadline or alarm without verified completion.
+      if (completion)
+        resolve(false);
+      else if (new_endpoint && run.recovered &&
+               (run.recovered_at_ms < *run.endpoint_ms || (!due_ && !latched_)))
         resolve(true);
       stop_pending_ = run.state == OperatingState::Running ||
                       (run.outcome == RefillOutcome::Interrupted && !cycle.off());
@@ -105,12 +113,6 @@ class RefillWatch {
     if (!run.sustained && run.state != OperatingState::Starting &&
         run.state != OperatingState::Running) recovery_start_.reset();
 
-    const bool completion = run.outcome == RefillOutcome::Completed &&
-                            run.endpoint_ms && run.endpoint_ms != completed_;
-    if (completion) {
-      completed_ = run.endpoint_ms;
-      if (valid) resolve(false);
-    }
     if (!valid) {
       result_ = {};
       if (requested_.value_or(false)) result_.requested = true;
@@ -126,7 +128,8 @@ class RefillWatch {
         if (!requested_.value_or(false) && run.high_idle) resolve(false);
         // Sustained filling leaves Requested on without a timer. An
         // inconclusive stop cannot excuse a later low level indefinitely.
-        if (!due_ && !latched_ && level.available_gallons <= start_gal_)
+        if (!due_ && !latched_ && level.available_gallons <= start_gal_ &&
+            !cycle.awaiting_surge_level(now))
           arm(start_grace.value(), Reason::AwaitingStart);
         if (cycle.off() && run.outcome == RefillOutcome::Interrupted && run.endpoint_ms &&
             run.endpoint_ms != interrupted_at_) {
@@ -192,7 +195,7 @@ class RefillWatch {
   WatchResult result_;
   std::optional<bool> requested_;
   Reason reason_ = Reason::Unknown;
-  std::optional<uint64_t> due_, recovery_start_, completed_, interrupted_at_, observation_;
+  std::optional<uint64_t> due_, recovery_start_, seen_endpoint_, interrupted_at_, observation_;
   uint64_t elapsed_ = 0, last_ = 0, last_pressure_ = 0;
   uint32_t attempt_ = 0, revision_ = 0, series_ = 0;
   double start_gal_ = 0;

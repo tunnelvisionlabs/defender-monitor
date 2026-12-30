@@ -92,10 +92,16 @@ keeps the request on until completion. After a break the monitor requires 15
 fresh seconds of supported running. A corroborated fill already underway at boot
 also establishes a request without a start deadline.
 
-If the stop is ambiguous, the outcome stays unknown and the request stays on.
-This also applies when one pass confirms renewed filling and witnesses shutdown.
-The stop alone starts neither timer and preserves any earlier deadline or alarm.
-A later supported level at or below the start volume starts normal grace when no
+If a rising level confirms renewed filling strictly before shutdown, the monitor
+clears any earlier deadline or alarm first, even when both readings arrive in
+one pass. A premature stop then gets fresh interruption grace at the low return.
+The monitor waits until a matching pressure reading arrives or the millisecond
+has passed before using a new level to confirm recovery.
+
+An ambiguous stop leaves the outcome unknown and the request on. It starts
+neither timer. If the first level proving recovery has the same timestamp as the
+shutdown surge, the stop alone preserves any earlier deadline or alarm. A later
+supported level at or below the start volume starts normal grace when no
 deadline or alarm is pending.
 
 **Defender Refill Overdue** can stay on while the operating state shows a retry

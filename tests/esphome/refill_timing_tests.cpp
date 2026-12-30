@@ -113,29 +113,134 @@ static void a_late_level_or_a_new_gap_still_requires_normal_grace() {
   }
 }
 
-static void an_ambiguous_endpoint_alone_cannot_cancel_an_earlier_deadline_or_alarm() {
-  for (bool expired : {false, true}) {
-    CycleFake f;
+enum Prior { PendingStart, FailedStart, PendingStop, FailedStop };
+
+static void retry_after_gap(CycleFake &f, Prior prior, double last) {
+  const bool start_watch = prior == PendingStart || prior == FailedStart;
+  const bool expired = prior == FailedStart || prior == FailedStop;
+  f.idle();
+  if (start_watch) {
     TemplateNumberFake start{96};
     f.watch.start.restore(start);
-    f.idle();
     f.observe(95.5);
     if (expired) f.hold(0, 120000);
+  } else {
+    // Keep the first interruption pending through the retry. A second
+    // interruption would use the restored 20 s grace at its low return.
+    TemplateNumberFake grace{60}, normal{20};
+    if (!expired) f.watch.interruption_grace.restore(grace);
+    f.observe(95.5);
     f.start();
-    f.engage();
-    f.hold(40, 9950);  // Just short of 15 s of supported recovery.
-    const auto &watch = f.watch.result();
-    assert(watch.remaining_s == (expired ? 0 : 105));
+    f.hold(38, 3150);
+    f.sample(15);
+    f.hold(7, 30000);
+    if (!expired) f.watch.interruption_grace.restore(normal);
+  }
+  f.start();
+  f.engage();
+  f.hold(40, 9950);  // Just short of 15 s of supported recovery.
+  const auto &watch = f.watch.result();
+  assert(watch.requested == true && watch.overdue == expired);
+  assert(watch.remaining_s == (expired ? 0 : start_watch ? 105 : 15));
+  assert(watch.reason == (!start_watch ? RefillReason::StoppedBeforeFull :
+                          expired ? RefillReason::FailedToStart : RefillReason::AwaitingStart));
+  f.sample(NAN);
+  approach_stop(f, last);
+}
+
+static void earlier_recovery_clears_the_old_watch_before_the_new_stop() {
+  for (auto prior : {PendingStart, FailedStart, PendingStop, FailedStop}) {
+    for (int psi : {56, 7, 18}) {
+      for (auto stop : stops) {
+        for (bool together : {false, true}) {
+          CycleFake f;
+          retry_after_gap(f, prior, stop.gallons);
+          f.sample(psi == 56 ? 49 : 40);
+          if (together) {
+            f.sample(psi, 50, stop.gallons, -1);
+          } else {
+            f.observe(stop.gallons, 49);
+            f.sample(psi, 1);
+          }
+          if (psi == 18) f.sample(7);
+          assert(f.result().recovered && f.result().endpoint_ms == f.now);
+          assert(f.result().outcome == stop.outcome);
+          if (psi == 56) {
+            assert(f.watch.result().overdue == false && std::isnan(f.watch.result().remaining_s));
+            f.hold(25, 3000);
+            f.sample(7);
+          }
+          check_low_return(f, stop, 0);
+        }
+      }
+    }
+  }
+}
+
+enum Schedule { Together, RadarFirst, PressureFirst };
+
+static void tied_readings(CycleFake &f, int psi, double gallons, Schedule schedule) {
+  if (schedule == RadarFirst) {
+    f.observe(gallons, 50);
+    f.sample(psi, 0);
+  } else if (schedule == PressureFirst) {
+    f.sample(psi);
+    f.observe(gallons);
+  } else {
+    f.sample(psi, 50, gallons);
+  }
+}
+
+static void an_ambiguous_endpoint_alone_cannot_cancel_an_earlier_deadline_or_alarm() {
+  for (auto prior : {PendingStart, FailedStart, PendingStop, FailedStop}) {
+    for (auto schedule : {Together, RadarFirst, PressureFirst}) {
+      CycleFake f;
+      retry_after_gap(f, prior, 97);
+      f.sample(49);
+      tied_readings(f, 56, 97, schedule);
+      assert(f.result().recovered && f.result().outcome == RefillOutcome::Unknown);
+      assert(f.result().endpoint_ms == f.now);
+      f.hold(25, 3000);
+      f.sample(7);
+      const auto &watch = f.watch.result();
+      assert(watch.requested == true && watch.overdue == (prior == FailedStart || prior == FailedStop));
+      assert(watch.remaining_s == (prior == PendingStart ? 102 : prior == PendingStop ? 12 : 0));
+      assert(watch.reason == (prior == PendingStart ? RefillReason::AwaitingStart :
+                              prior == FailedStart ? RefillReason::FailedToStart :
+                              RefillReason::StoppedBeforeFull));
+    }
+  }
+}
+
+static void a_surge_cannot_arm_from_a_low_replaced_in_the_same_millisecond() {
+  for (auto schedule : {Together, RadarFirst, PressureFirst}) {
+    CycleFake f;
+    TemplateNumberFake start{96.9f};
+    f.watch.start.restore(start);
+    witnessed_fill(f);
     f.sample(NAN);
     approach_stop(f, 97);
     f.sample(49);
-    f.sample(56, 50, 97);
+    // The cached 96.85 gal is below start. Only the tied 97 gal report
+    // should govern this new watch, even when pressure arrives first.
+    tied_readings(f, 56, 97, schedule);
     assert(f.result().recovered && f.result().outcome == RefillOutcome::Unknown);
     f.hold(25, 3000);
     f.sample(7);
-    assert(watch.remaining_s == (expired ? 0 : 102));
-    assert(watch.reason == (expired ? RefillReason::FailedToStart : RefillReason::AwaitingStart));
+    check_low_return(f, {97, RefillOutcome::Unknown}, 2);
   }
+
+  // Without a replacement the supported low still needs a deadline.
+  CycleFake f;
+  witnessed_fill(f);
+  f.sample(NAN);
+  approach_stop(f, 39.8);
+  f.sample(49);
+  f.sample(56);
+  ++f.now;
+  f.update();
+  assert(f.watch.result().reason == RefillReason::AwaitingStart);
+  assert(f.watch.result().remaining_s == 120);
 }
 
 static void approach_drop(CycleFake &f, Stop stop, bool at_boot) {
@@ -147,6 +252,41 @@ static void approach_drop(CycleFake &f, Stop stop, bool at_boot) {
   }
   approach_stop(f, stop.gallons);
   f.sample(40);
+}
+
+static void a_tied_report_can_confirm_a_surge_but_cannot_precede_a_drop() {
+  for (auto schedule : {Together, RadarFirst, PressureFirst}) {
+    for (auto stop : stops) {
+      for (int psi : {56, 7, 18}) {
+        for (bool boot : {true, false}) {
+          CycleFake f;
+          approach_drop(f, stop, boot);
+          tied_readings(f, psi, stop.gallons, schedule);
+          if (psi == 56) {
+            assert(f.result().recovered && f.result().endpoint_ms == f.now);
+            f.hold(25, 3000);
+            f.sample(7);
+            check_low_return(f, stop, 0);
+          } else {
+            if (psi == 18) f.sample(7);
+            assert(!f.result().recovered && !f.result().endpoint_ms);
+          }
+        }
+      }
+    }
+  }
+}
+
+static void a_supported_level_can_prove_recovery_between_conversions() {
+  CycleFake f;
+  retry_after_gap(f, FailedStop, 97);
+  f.observe(97, 20);
+  f.update();  // Still the same millisecond. A pressure tie is possible.
+  assert(f.watch.result().overdue == true);
+  ++f.now;
+  f.update();
+  assert(f.result().recovered && f.result().outcome == RefillOutcome::InProgress);
+  assert(f.watch.result().overdue == false && f.watch.result().requested == true);
 }
 
 static void check_retry(CycleFake &f, bool at_boot) {
@@ -303,7 +443,11 @@ static void late_or_discontinuous_evidence_cannot_date_a_boot_stop_on_a_plateau(
 int main() {
   renewed_filling_at_shutdown_keeps_the_witnessed_stop_rules();
   a_late_level_or_a_new_gap_still_requires_normal_grace();
+  earlier_recovery_clears_the_old_watch_before_the_new_stop();
   an_ambiguous_endpoint_alone_cannot_cancel_an_earlier_deadline_or_alarm();
+  a_surge_cannot_arm_from_a_low_replaced_in_the_same_millisecond();
+  a_tied_report_can_confirm_a_surge_but_cannot_precede_a_drop();
+  a_supported_level_can_prove_recovery_between_conversions();
   a_level_before_a_pressure_drop_preserves_the_stop_and_next_retry();
   only_levels_strictly_before_the_drop_can_prove_filling();
   a_level_without_continuous_high_pressure_cannot_establish_a_boot_fill();
