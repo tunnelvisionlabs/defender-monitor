@@ -126,7 +126,7 @@ struct Radar {
     assert(reader.take_observation(now, observation));
     assert(observation.protocol == bench::RadarProtocol::Ascii);
     auto &gate = radar_report_gate();
-    if (auto out = gate.report(off ? 2 : 38, now)) tank.observe(*out, now, gate.starts_series());
+    if (gate.report(off ? 2 : 38, now)) tank.observe_mm(gate.reported_mm(), now, gate.starts_series());
     return tank.level();
   }
 };

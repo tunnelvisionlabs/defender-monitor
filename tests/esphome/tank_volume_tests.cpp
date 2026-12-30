@@ -73,6 +73,25 @@ static void usable_water_floors_only_valid_negative_volumes() {
   m.unknown();
 }
 
+static void published_half_mm_means_retain_their_volume_and_distinct_neighbours() {
+  Monitor m;
+  m.empty.saved = 1385;
+  m.scale.saved = 2.7888f;
+  m.boot();
+  uint64_t now = 0;
+  for (float mm : {513.5f, 514.5f}) {
+    const float metres = mm / 1000.f;
+    const double expected = (1385 - mm) * 2.7888 / 25.4;
+    const auto &level = m.tank.level();
+    m.observe(metres, ++now);
+    assert(std::abs(level.available_gallons - expected) < 1e-10);
+    m.observe(std::nextafter(metres, 0.f), ++now);
+    assert(level.available_gallons > expected && level.moved_at_ms == now);
+    m.observe(std::nextafter(metres, 1.f), ++now);
+    assert(level.available_gallons < expected && level.moved_at_ms == now);
+  }
+}
+
 static void recalibration_changes_the_baseline_without_moving_or_refreshing_it() {
   Monitor m;
   m.empty.saved = 1000;
@@ -163,6 +182,7 @@ static void unsupported_distances_stay_unknown_across_edits_until_recovery() {
 
 int main() {
   usable_water_floors_only_valid_negative_volumes();
+  published_half_mm_means_retain_their_volume_and_distinct_neighbours();
   recalibration_changes_the_baseline_without_moving_or_refreshing_it();
   failed_edits_preserve_saved_geometry_and_invalid_preferences_restore_independently();
   unsupported_distances_stay_unknown_across_edits_until_recovery();

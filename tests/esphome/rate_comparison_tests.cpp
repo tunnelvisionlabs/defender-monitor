@@ -150,7 +150,7 @@ static void radar(Scenario s) {
     const auto report = gate.report(30, now);
     const auto unchanged = control.report(30, now);
     assert(bool(report) == (i % 30 == 0) && bool(report) == bool(unchanged));
-    if (report) tank.observe(*report, now, gate.starts_series());
+    if (report) tank.observe_mm(gate.reported_mm(), now, gate.starts_series());
     // Compare to an identical ripple with no step. Neither the old slope
     // nor a normal ripple-induced change should start this second clock.
     const bool affected = report && t > s.change_s &&

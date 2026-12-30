@@ -34,7 +34,7 @@ class TankVolume {
   void restore(Number &empty, Number &scale) {
     empty_.restore(empty);
     scale_.restore(scale);
-    distance_m_ = NAN;
+    distance_mm_ = NAN;
     level_ = {};
     calculate();
   }
@@ -52,15 +52,24 @@ class TankVolume {
     return true;
   }
 
-  // Consume each local Radar Distance report exactly once, including NaN
-  // for loss. A held check supplies no observation. A gap between checks
-  // can restart a series without an intervening unavailable publication.
+  // For callers with only float metres, recover whole mm and the 1/50 mm
+  // steps of a 5 s mean at 10 Hz only if they reproduce the exact input.
+  // Adjacent floats must remain distinct at empty and refill thresholds.
   void observe(float metres, uint64_t now, bool starts_series) {
-    const bool supported = metres >= 0.15f && metres <= 40.0f;
+    const double mean_mm = std::round(50000.0 * metres) / 50.0;
+    observe_mm(static_cast<float>(mean_mm / 1000) == metres ? mean_mm : 1000.0 * metres,
+               now, starts_series);
+  }
+
+  // Consume each new local report in mm before conversion to float metres.
+  // NaN or a distance outside 150–40000 mm means loss. Hold checks supply
+  // no observation. A gap can start a new series even without a loss report.
+  void observe_mm(double mm, uint64_t now, bool starts_series) {
+    const bool supported = mm >= 150 && mm <= 40000;
     const bool baseline = starts_series || !std::isfinite(level_.relative_gallons) ||
                           (level_.observed_at_ms && now < *level_.observed_at_ms);
-    const float previous = distance_m_;
-    distance_m_ = supported ? metres : NAN;
+    const double previous = distance_mm_;
+    distance_mm_ = supported ? mm : NAN;
     if (supported) level_.observed_at_ms = now;
     else level_.observed_at_ms.reset();
     calculate();
@@ -69,7 +78,7 @@ class TankVolume {
     } else if (baseline) {
       ++level_.series;
       level_.moved_at_ms.reset();
-    } else if (metres != previous) {
+    } else if (mm != previous) {
       level_.moved_at_ms = now;
     }
   }
@@ -87,24 +96,18 @@ class TankVolume {
     const double steps = std::round(scale_.value() * 10000);
     constexpr double divisor = 254000;  // 25.4 mm/in × 10000 steps per gal/in.
     level_.gallons_per_mm = steps > 0 ? steps / divisor : NAN;
-    if (!empty_.value() || !scale_.value() || !std::isfinite(distance_m_)) {
+    if (!empty_.value() || !scale_.value() || !std::isfinite(distance_mm_)) {
       level_.available_gallons = level_.relative_gallons = NAN;
       return;
     }
-    // The radar publishes float metres. Recover a whole mm only if
-    // publishing it would yield exactly this float. Keep all distinct
-    // fractional reports, including the nearest float on either side.
-    const double mm = 1000.0 * distance_m_;
-    const double whole = std::round(mm);
-    const double distance = static_cast<float>(whole) / 1000.0f == distance_m_ ? whole : mm;
-    const double signed_volume = (empty_.value() - distance) * steps / divisor;
+    const double signed_volume = (empty_.value() - distance_mm_) * steps / divisor;
     level_.relative_gallons = signed_volume;
     level_.available_gallons = signed_volume > 0 ? signed_volume : 0;
   }
 
   CalibrationNumber empty_{0, 150, 40000, 1};
   CalibrationNumber scale_{0, 0, 100, 10000};
-  float distance_m_ = NAN;
+  double distance_mm_ = NAN;
   TankLevel level_;
 };
 

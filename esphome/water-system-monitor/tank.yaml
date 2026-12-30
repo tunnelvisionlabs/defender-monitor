@@ -447,7 +447,8 @@ sensor:
       then:
         - lambda: |-
             auto &tank = water_monitor::tank_volume();
-            tank.observe(x, esphome::millis_64(), water_monitor::radar_report_gate().starts_series());
+            const auto &gate = water_monitor::radar_report_gate();
+            tank.observe_mm(gate.reported_mm(), esphome::millis_64(), gate.starts_series());
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
 
   - platform: template

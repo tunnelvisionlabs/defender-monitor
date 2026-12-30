@@ -171,17 +171,17 @@ class RadarReportGate {
     }
     if (averaging_) {
       if (now - fill_start_ < kFillMs) return std::nullopt;
-      const float current = fresh && fill_count_ ? fill_mean_mm() : NAN;
+      const double current = fresh && fill_count_ ? fill_mean_mm() : NAN;
       start_fill_window(now);
       // Only overlap consecutive supported windows. Reusing the blended
       // report here would give old frames an unbounded influence.
-      const float previous = previous_fill_mm_;
+      const double previous = previous_fill_mm_;
       previous_fill_mm_ = current;
       if (!std::isfinite(current)) return std::nullopt;
       return publish(std::isfinite(previous) ? (2 * current + previous) / 3 : current, now);
     }
     if (!fresh) return std::nullopt;
-    const float level_change = level_change_mm(mm);
+    const double level_change = level_change_mm(mm);
     // Report every drawdown. Hold only a small apparent refill while the
     // inlet is at low or unknown pressure, relative to the reported level.
     if (level_change < 0 || level_change >= kImmediateRefillMm) {
@@ -198,22 +198,26 @@ class RadarReportGate {
         if (now - p.at >= 5000) break;
         sum += p.mm;
       }
-      if (n) return publish(static_cast<float>(sum) / n, now);
+      if (n) return publish(static_cast<double>(sum) / n, now);
     }
     return std::nullopt;
   }
+
+  // Read with a new report, before ESPHome rounds the public value to
+  // float metres. Includes fractional averages and NaN on loss.
+  double reported_mm() const { return reported_distance_mm_; }
 
   // Read synchronously with the report. A stale gap may end before a check
   // can publish loss, even when the supported distance returns unchanged.
   bool starts_series() const { return starts_series_; }
 
  private:
-  float fill_mean_mm() const {
+  double fill_mean_mm() const {
     // Remove one sample from each tail, at most 10% per side. Sparse
     // windows (including 1 Hz Modbus) keep every conversion.
-    if (fill_count_ < 10) return static_cast<float>(fill_sum_mm_) / fill_count_;
+    if (fill_count_ < 10) return static_cast<double>(fill_sum_mm_) / fill_count_;
     const auto sum = fill_sum_mm_ - fill_min_mm_ - fill_max_mm_;
-    return static_cast<float>(sum) / (fill_count_ - 2);
+    return static_cast<double>(sum) / (fill_count_ - 2);
   }
 
   void start_fill_window(uint32_t now) {
@@ -223,7 +227,7 @@ class RadarReportGate {
   }
 
   void observe_idle(uint16_t mm, uint32_t now) {
-    const float rise = level_change_mm(mm);
+    const double rise = level_change_mm(mm);
     if (!(rise > 0 && rise < kImmediateRefillMm)) {
       count_ = 0;
       return;
@@ -235,16 +239,16 @@ class RadarReportGate {
   }
 
   // The radar looks down. A longer air gap means less water in the tank.
-  float level_change_mm(float distance_mm) const {
+  double level_change_mm(double distance_mm) const {
     return reported_distance_mm_ - distance_mm;
   }
 
-  std::optional<float> publish(float mm, uint32_t now) {
+  std::optional<float> publish(double mm, uint32_t now) {
     reported_ = true;
     reported_at_ = now;
     reported_distance_mm_ = mm;
     count_ = 0;
-    return mm / 1000.0f;
+    return static_cast<float>(mm / 1000.0);
   }
 
   static constexpr float kImmediateRefillMm = 10.0f;
@@ -257,11 +261,11 @@ class RadarReportGate {
   uint32_t fill_start_ = 0, fill_count_ = 0, last_frame_at_ = 0;
   uint64_t fill_sum_mm_ = 0;
   uint16_t fill_min_mm_ = 0, fill_max_mm_ = 0;
-  float previous_fill_mm_ = NAN;
+  double previous_fill_mm_ = NAN;
   RadarCoverage coverage_;
   uint16_t latest_mm_ = 0;
   bool received_ = false, have_frame_ = false, restart_ = false, latest_valid_ = false;
-  float reported_distance_mm_ = NAN;
+  double reported_distance_mm_ = NAN;
   bool reported_ = false, fresh_ = false, averaging_ = false;
   bool starts_series_ = false;
 };

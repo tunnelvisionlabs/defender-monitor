@@ -1,4 +1,5 @@
 #include "ld8001h_reader.h"
+#include "loss_window.h"
 #include "radar_reporting.h"
 #include "tank_volume.h"
 #include "template_number_fake.h"
@@ -33,7 +34,7 @@ struct Replay {
     assert(reader.take_observation(now, latest));
     auto &gate = water_monitor::radar_report_gate();
     const auto out = gate.report(psi, now);
-    if (out) tank.observe(*out, now, gate.starts_series());
+    if (out) tank.observe_mm(gate.reported_mm(), now, gate.starts_series());
     return out;
   }
 };
@@ -111,6 +112,48 @@ static void whole_millimetres_land_exactly_on_full_start_and_empty() {
   assert(s.relative_gallons == 0 && s.available_gallons == 0);
 }
 
+static void quiet_fractional_means_one_mm_apart_confirm_zero_but_a_wider_span_does_not() {
+  for (bool wider : {false, true}) {
+    Replay r(1385, 2.7888f);
+    water_monitor::LossWindow loss;
+    std::optional<water_monitor::LossCandidate> result;
+    uint32_t now = 100;
+    r.feed(0, 516);
+    r.feed(now, 516);
+    r.check(now);
+    const auto &level = r.tank.level();
+    auto second = [&](int mm, int raised_frames) {
+      for (int i = 0; i < 10; ++i) {
+        now += 100;
+        r.feed(now, mm + (i < raised_frames));
+      }
+      const auto report = r.check(now);
+      if (loss.size()) result = loss.observe(now, level.available_gallons, level.gallons_per_mm);
+      return report;
+    };
+
+    for (int point = 0; point <= 24; ++point) {
+      // A return to 516 mm lets each small refill qualify independently.
+      // The final five seconds average 513.5 and 514.5 mm alternately.
+      // One extra mm in just one of 50 frames makes the span 1.02 mm.
+      if (point) for (int s = 0; s < 239; ++s) second(516, 0);
+      const int mm = 513 + point % 2;
+      const bool extra = wider && point % 2;
+      for (int s = 0; s < 60; ++s) second(mm, 5);
+      const auto report = second(mm, extra ? 6 : 5);
+      const double mean = mm + (extra ? 0.52 : 0.5);
+      assert(report && *report == static_cast<float>(mean / 1000));
+      const double expected = (1385 - mean) * 2.7888 / 25.4;
+      assert(std::abs(level.available_gallons - expected) < 1e-10);
+      if (!point) loss.observe(now, level.available_gallons, level.gallons_per_mm);
+      if (point < 24) assert(!result);
+    }
+    assert(loss.minutes() == 120);
+    if (wider) assert(!result);
+    else assert(result && result->gph == 0);
+  }
+}
+
 static void trimmed_means_stay_on_the_correct_side_of_full_and_empty() {
   for (int mm : {535, 1505}) {
     for (int offset : {-1, 1}) {
@@ -127,7 +170,7 @@ static void trimmed_means_stay_on_the_correct_side_of_full_and_empty() {
       }
       const auto &s = r.tank.level();
       const double expected = (mm == 535 ? 97 : 0) - offset / 280.0;
-      assert(std::abs(s.relative_gallons - expected) < 0.00002);
+      assert(std::abs(s.relative_gallons - expected) < 1e-10);
       assert(s.available_gallons == (expected > 0 ? s.relative_gallons : 0));
     }
   }
@@ -164,6 +207,7 @@ int main() {
   identical_recovery_after_loss_starts_a_new_baseline();
   an_unchanged_idle_refresh_keeps_the_last_movement_time();
   whole_millimetres_land_exactly_on_full_start_and_empty();
+  quiet_fractional_means_one_mm_apart_confirm_zero_but_a_wider_span_does_not();
   trimmed_means_stay_on_the_correct_side_of_full_and_empty();
   pressurized_volume_uses_the_unrounded_two_block_report_once();
   std::puts("Tank radar integration scenarios passed");
