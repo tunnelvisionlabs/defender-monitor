@@ -31,13 +31,14 @@ inline const char *rate_evidence_name(RateEvidence evidence) {
 class RateMonitor {
  public:
   bool poll(uint64_t now, const TankLevel &level, RatePhase phase, uint32_t attempt,
-            uint64_t phase_at, bool quiet_eligible) {
+            uint64_t phase_at, bool quiet_eligible, bool reevaluate = false) {
     const bool reset = !initialized_ || now < evaluated_ || now - evaluated_ > 150000;
     const bool changed = phase != phase_ || attempt != attempt_;
     const bool new_level = level.observed_at_ms != level_.observed_at_ms ||
                            level.series != level_.series || level.revision != level_.revision;
     const bool tick = now / 1000 != evaluated_ / 1000;
-    if (!reset && !changed && !new_level && !tick && quiet_eligible == quiet_) return false;
+    if (!reevaluate && !reset && !changed && !new_level && !tick && quiet_eligible == quiet_)
+      return false;
 
     const auto at = level.observed_at_ms.value_or(now);
     // Use the edit time for a recalculation from an older observation.

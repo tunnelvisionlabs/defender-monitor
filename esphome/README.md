@@ -77,6 +77,9 @@ Neither it nor an unchanged refresh counts as movement.
 
 [Tank Net Discharge and its diagnostics](water-system-monitor/tank-rates.md) use
 timed changes in Available Water. Positive rates indicate drawdown.
+[Estimated Water Demand](water-system-monitor/tank-rates.md#estimated-water-demand)
+uses the same observations and shows when the estimate assumes production. Both
+rates are part of the optional tank package.
 
 ### Estimated TDS
 

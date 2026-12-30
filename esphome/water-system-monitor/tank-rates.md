@@ -6,6 +6,38 @@ drawdown and negative means filling. The local estimator sees the same unrounded
 calibrated levels as the volume calculation. A draw and a refill can occur
 together. The rate describes their net effect.
 
+## Estimated Water Demand
+
+During sustained running, **Estimated Water Demand** adds expected production
+once to signed discharge. A net loss of 1 US gal/min with 3 gal/min production
+implies 4 gal/min of household use. **Defender Production Assumed** is on even
+when the estimate rounds to zero. Pressure cannot prove how much water is
+produced. A loss of 4 could mean demand of 7 with normal production or demand of
+4 if production actually failed.
+
+The two editable settings below use US gal/min in 0.05 increments. The monitor
+restores valid saved values independently, rejects invalid edits, and applies
+changes without renewing a measurement.
+
+| Setting                         | Initial |      Range | Meaning                                    |
+| ------------------------------- | ------: | ---------: | ------------------------------------------ |
+| Defender Production Rate        |    3.00 | 0.05–30.00 | Expected production during a confirmed run |
+| Defender Production Uncertainty |    0.30 |     0–1.00 | Allowance around zero for inferred demand  |
+
+The monitor rounds the sum to six decimals. Within the allowance, inclusive, it
+shows zero. Below the negative limit it clears both demand and the flag. Both
+are also unknown during startup, shutdown, flushing, unresolved interruption
+grace, sensor loss, and any interval spanning a phase change. The first
+supporting level must be at or after engagement on the current attempt. A retry
+needs its own evidence.
+
+With verified off-state history, a fresh nonnegative off-only fit gives direct
+demand, with the flag off and no production allowance. This includes an ordinary
+pending start or a latched overdue request after low return. Verified quiet idle
+can also show zero with the flag off. The package currently lacks refill
+supervision, so it withholds both off-state results. Tank Net Discharge remains
+available whenever the measured trend qualifies.
+
 ## Reading the diagnostics
 
 - **Defender Rate Measurement Window** is the elapsed time in seconds from the

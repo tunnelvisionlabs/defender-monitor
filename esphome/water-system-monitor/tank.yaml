@@ -4,18 +4,21 @@ esphome:
     - tank_volume.h
     - tank_rate.h
     - rate_monitor.h
+    - water_demand.h
   on_loop:
     then:
       - lambda: |-
-          static water_monitor::RateMonitor monitor;
+          auto &monitor = water_monitor::water_demand();
           const auto now = esphome::millis_64();
           const auto &pressure = water_monitor::pressure_diagnostics();
           // A pressure phase alone cannot prove a cleared refill request.
           if (monitor.poll(now, water_monitor::tank_volume().level(), pressure.rate_phase(now),
-                           pressure.attempt(), pressure.last_sample_ms(), false)) {
-            monitor.publish(*id(tank_net_discharge), *id(defender_rate_measurement_window),
-                            *id(defender_rate_age), *id(defender_rate_estimation_method),
-                            *id(defender_rate_evidence));
+                           pressure.attempt(), pressure.last_sample_ms(),
+                           water_monitor::RefillProgress::Unverified)) {
+            monitor.rates().publish(*id(tank_net_discharge), *id(defender_rate_measurement_window),
+                                    *id(defender_rate_age), *id(defender_rate_estimation_method),
+                                    *id(defender_rate_evidence));
+            monitor.publish(*id(estimated_water_demand), *id(defender_production_assumed));
           }
   on_boot:
     - priority: 700
@@ -24,8 +27,44 @@ esphome:
             auto &tank = water_monitor::tank_volume();
             tank.restore(*id(tank_empty_distance), *id(tank_volume_per_inch));
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+            water_monitor::water_demand().restore(*id(defender_production_rate),
+                                                 *id(defender_production_uncertainty));
 
 number:
+  - platform: template
+    id: defender_production_rate
+    name: Defender Production Rate
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/min
+    min_value: 0.05
+    max_value: 30
+    step: 0.05
+    initial_value: 3
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::water_demand().edit(*id(defender_production_rate),
+                                             water_monitor::WaterDemand::Setting::Production, x);
+
+  - platform: template
+    id: defender_production_uncertainty
+    name: Defender Production Uncertainty
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/min
+    min_value: 0
+    max_value: 1
+    step: 0.05
+    initial_value: 0.30
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::water_demand().edit(*id(defender_production_uncertainty),
+                                             water_monitor::WaterDemand::Setting::Uncertainty, x);
+
   - platform: template
     id: tank_empty_distance
     name: Tank Empty Distance
@@ -64,6 +103,12 @@ number:
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
           }
 
+binary_sensor:
+  - platform: template
+    id: defender_production_assumed
+    name: Defender Production Assumed
+    entity_category: diagnostic
+
 text_sensor:
   - platform: template
     id: defender_rate_estimation_method
@@ -78,6 +123,14 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: estimated_water_demand
+    name: Estimated Water Demand
+    unit_of_measurement: gal/min
+    state_class: measurement
+    accuracy_decimals: 4
+    update_interval: never
+
   - platform: template
     id: tank_net_discharge
     name: Tank Net Discharge
