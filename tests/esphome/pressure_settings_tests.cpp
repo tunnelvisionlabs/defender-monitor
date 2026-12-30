@@ -30,6 +30,7 @@ struct Number {
 
 struct Configuration {
   Number minimum{30}, collapse{15}, drop{10}, maximum{28}, surge{50};
+  Number threshold{55}, rise{10};
 
   PressureSettings boot() {
     minimum.setup();
@@ -37,8 +38,10 @@ struct Configuration {
     drop.setup();
     maximum.setup();
     surge.setup();
+    threshold.setup();
+    rise.setup();
     PressureSettings settings;
-    settings.restore(minimum, collapse, drop, maximum, surge);
+    settings.restore(minimum, collapse, drop, maximum, surge, threshold, rise);
     return settings;
   }
 };
@@ -90,16 +93,41 @@ static void invalid_preferences_fall_back_without_losing_independent_settings() 
   config.drop.saved = NAN;
   config.maximum.saved = 0;
   config.surge.saved = 52.5f;
+  config.threshold.saved = 25;
+  config.rise.saved = 0;
   const auto settings = config.boot();
   assert(settings.minimum == 30 && config.minimum.state == 30);
   assert(settings.collapse == 15 && config.collapse.state == 15);
   assert(settings.drop == 10 && config.drop.state == 10);
   assert(settings.engagement_max == 0 && settings.fault_surge == 52.5f);
+  assert(settings.shutdown_threshold == 55 && config.threshold.state == 55);
+  assert(settings.shutdown_rise == 10 && config.rise.state == 10);
+}
+
+static void shutdown_limits_reject_outliers_and_survive_offline_restarts() {
+  Configuration config;
+  auto settings = config.boot();
+  config.threshold.control(settings, &PressureSettings::shutdown_threshold, 30);
+  config.rise.control(settings, &PressureSettings::shutdown_rise, 0.5f);
+  config.threshold.control(settings, &PressureSettings::shutdown_threshold, 29.5f);
+  config.rise.control(settings, &PressureSettings::shutdown_rise, 0);
+  assert(config.threshold.state == 30 && config.rise.state == 0.5f);
+  settings = config.boot();
+  assert(settings.shutdown_threshold == 30 && settings.shutdown_rise == 0.5f);
+
+  config.threshold.control(settings, &PressureSettings::shutdown_threshold, 90);
+  config.rise.control(settings, &PressureSettings::shutdown_rise, 100);
+  config.threshold.control(settings, &PressureSettings::shutdown_threshold, 90.5f);
+  config.rise.control(settings, &PressureSettings::shutdown_rise, 100.5f);
+  assert(config.threshold.state == 90 && config.rise.state == 100);
+  settings = config.boot();
+  assert(settings.shutdown_threshold == 90 && settings.shutdown_rise == 100);
 }
 
 int main() {
   rejected_edits_preserve_the_display_and_the_next_offline_boot();
   accepting_the_next_edit_resumes_saving_without_a_restart();
   invalid_preferences_fall_back_without_losing_independent_settings();
+  shutdown_limits_reject_outliers_and_survive_offline_restarts();
   std::puts("Pressure settings scenarios passed");
 }

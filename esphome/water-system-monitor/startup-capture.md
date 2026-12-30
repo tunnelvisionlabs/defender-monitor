@@ -1,4 +1,4 @@
-# Pressure startup capture
+# Pressure startup and shutdown capture
 
 The pressure input is at the Defender pump inlet. Both a production cycle and a
 permeate flush can pressurize it. A capture marks a pressure rise. The trace
@@ -100,11 +100,38 @@ pressure and timing estimates to unknown. Counts, the gap, and the recorded
 trace remain available. Skipped polls show up in the timestamps and coverage,
 separately from failed conversions.
 
-## Retrieve the two latest traces
+## Shutdown capture
+
+After sustained running, the first rise of at least 10 psi to at least 55 psi
+within 1 s triggers a separate recording. One second spans 20 nominal polls,
+allowing a ramp across multiple conversions while excluding gradual drift. Only
+continuous running samples qualify. Invalid readings or gaps over 150 ms break
+the comparison. The starting pressure may already exceed 55 psi. Only one
+shutdown can trigger per startup attempt, even on a larger rebound. These
+provisional limits need checking against local transients.
+
+Under **Configuration**, Shutdown Pressure Threshold (55 psi, range 30–90) and
+Shutdown Pressure Rise (10 psi, range 0.5–100) follow the same half-psi steps,
+validation, restoration, and next-attempt rule as the startup settings.
+
+The trigger sets offset zero and starts 100 ms live slots on Pressure. If
+startup capture is still active, it keeps recording under its original number
+and clock. Only one live schedule runs. Immediate validity and zero reports
+continue, and ordinary reporting resumes after both recordings finish.
+
+The shutdown buffer aims for 2 s before the trigger and includes the first
+sample at or after +20 s. Complete requires at least 397 of the nominal 441
+points, no overflow or invalid samples, and gaps of at most 150 ms including the
+lead-in boundary. The 480 trace slots and 48 history slots use 4,224 bytes of
+fixed sample storage on ESP32, plus bookkeeping. Building a JSON response uses
+additional temporary memory. A newer shutdown replaces the buffer, and reboot
+clears it. Recording quality alone cannot identify a flush.
+
+## Retrieve the latest traces
 
 After installing the firmware, open **Developer Tools → Actions** in Home
-Assistant. Under ESPHome, run either read-only action without arguments on a
-client supporting
+Assistant. Under ESPHome, run a read-only action without arguments on a client
+supporting
 [ESPHome action responses](https://esphome.io/components/api/#action-responses).
 
 - `get_pressure_startup` returns the latest capture, including its status while
@@ -112,6 +139,8 @@ client supporting
 - `get_previous_pressure_startup` returns the preceding capture, including while
   the latest one is recording. It returns Waiting and number zero until a second
   capture begins.
+- `get_pressure_shutdown` returns the latest shutdown capture with the number of
+  the associated startup. It may refer to an earlier attempt.
 
 Waiting and Recording return only the capture number and status. Once finished,
 the response also contains two aligned arrays, `offset_ms` and `psi`. Check that
@@ -119,7 +148,7 @@ both lengths match `count` before using the data. Negative offsets cover the 2 s
 lead-in. Missing pressure is JSON `null`. Use the measured offsets for analysis,
 since delivery time can vary.
 
-The two buffers rotate at the start of each capture. Save responses by capture
-number to compare more than two attempts during progressive backoff. The oldest
-trace is overwritten on the next start, and both are lost on reboot. Neither
-action replays data to the live pressure entity.
+The two startup buffers rotate at the start of each attempt. Save responses by
+capture number to compare more than two attempts during progressive backoff. The
+oldest startup trace is overwritten on the next start, and both are lost on
+reboot. No action replays data to the live pressure entity.

@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "pressure_trace.h"
+
 namespace water_monitor {
 
 // All times are relative to the first observed rise, not to motor engagement.
@@ -12,17 +14,9 @@ namespace water_monitor {
 class PressureStartup {
  public:
   enum class Event { None, Started, Finished };
-  struct Point {
-    int32_t offset_ms;
-    float psi;  // NaN records a failed conversion or invalid loop current.
-  };
-  struct Trace {
-    // 40 prior and 300 burst samples nominally, with margin for scheduler jitter.
-    std::array<Point, 368> points{};
-    size_t count = 0;
-    uint32_t number = 0;
-    bool complete = false;
-  };
+  using Point = PressurePoint;
+  // 40 prior and 300 burst samples nominally, with margin for scheduler jitter.
+  using Trace = PressureTrace<368>;
   struct Summary {
     uint32_t valid = 0;
     uint32_t invalid = 0;

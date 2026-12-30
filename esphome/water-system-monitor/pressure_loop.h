@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pressure_recognition.h"
+#include "pressure_shutdown.h"
 #include "reporting_gate.h"
 
 namespace water_monitor {
@@ -38,14 +39,21 @@ class PressureLoop {
     const auto event = startup_.record(psi, now);
     if (event == PressureStartup::Event::Started) attempt_ = settings_;
     recognition_.update(startup_, event, attempt_, now);
+    const bool running = recognition_.state == StartupRecognition::State::Running;
+    const bool was_shutdown = shutdown_.active();
+    const bool trigger = shutdown_.record(psi, now, running ? startup_.number() : 0, attempt_);
     const bool valid = std::isfinite(psi);
     // Preserve immediate fault, recovery, and zero transitions. During a
     // capture, use elapsed slots so jitter cannot accumulate or cause replay.
     const bool transition = !reported_ || valid != last_valid_ || was_zero != at_zero_;
-    const bool burst = startup_.active();
-    const uint32_t slot = burst ? startup_.elapsed_ms(now) / 100 : 0;
-    const bool force = transition || (valid && (event != PressureStartup::Event::None ||
-                                                (burst && slot != last_slot_)));
+    // Use one clock during overlap. Finishing the startup summary should
+    // not inject an extra live sample into a shutdown slot.
+    const bool burst = startup_.active() || shutdown_.active();
+    const uint32_t slot = (shutdown_.active() ? shutdown_.elapsed_ms(now) :
+                                                startup_.elapsed_ms(now)) / 100;
+    const bool boundary = trigger || was_shutdown != shutdown_.active() ||
+                          (!shutdown_.active() && event != PressureStartup::Event::None);
+    const bool force = transition || (valid && (boundary || (burst && slot != last_slot_)));
     // Outside the burst, leave the 1 psi / 60 s policy at its previous
     // maximum normal reporting rate of 1 Hz, even during pressure oscillation.
     const bool publish = (force || (!burst && now - last_report_ >= 1000)) &&
@@ -60,6 +68,7 @@ class PressureLoop {
   }
 
   const PressureStartup &startup() const { return startup_; }
+  const PressureShutdown &shutdown() const { return shutdown_; }
   const StartupRecognition &recognition() const { return recognition_; }
   // Edit on the sampler loop. Each new rise freezes its own settings.
   PressureSettings &settings() { return settings_; }
@@ -83,6 +92,7 @@ class PressureLoop {
   bool reported_ = false, last_valid_ = false;
   uint32_t last_report_ = 0, last_slot_ = 0;
   PressureStartup startup_;
+  PressureShutdown shutdown_;
   PressureSettings settings_, attempt_;
   StartupRecognition recognition_;
   NumericReportGate gate_{60000, 1.0f};

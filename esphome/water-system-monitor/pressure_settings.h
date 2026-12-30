@@ -12,6 +12,8 @@ struct PressureSettings {
   float drop = 10;
   float engagement_max = 28;
   float fault_surge = 50;
+  float shutdown_threshold = 55;
+  float shutdown_rise = 10;
 
   // Called synchronously from a non-optimistic template number's set_action.
   // Always report the accepted value, including after a rejected request.
@@ -32,7 +34,8 @@ struct PressureSettings {
   // with the other's default. Repair only invalid settings in the live view.
   template<typename Number>
   void restore(Number &minimum_number, Number &collapse_number, Number &drop_number,
-               Number &maximum_number, Number &surge_number) {
+               Number &maximum_number, Number &surge_number, Number &threshold_number,
+               Number &rise_number) {
     *this = PressureSettings{};
     if (valid_pair(minimum_number.state, collapse_number.state)) {
       minimum = minimum_number.state;
@@ -44,6 +47,8 @@ struct PressureSettings {
     restore_one(drop_number, drop, 0.5f);
     restore_one(maximum_number, engagement_max);
     restore_one(surge_number, fault_surge);
+    restore_one(threshold_number, shutdown_threshold, 30, 90);
+    restore_one(rise_number, shutdown_rise, 0.5f);
   }
 
  private:
@@ -57,7 +62,8 @@ struct PressureSettings {
 
   bool valid() const {
     return valid_pair(minimum, collapse) && in_range(drop, 0.5f) &&
-           in_range(engagement_max) && in_range(fault_surge);
+           in_range(engagement_max) && in_range(fault_surge) &&
+           in_range(shutdown_threshold, 30, 90) && in_range(shutdown_rise, 0.5f);
   }
 
   template<typename Number>

@@ -4,9 +4,11 @@ esphome:
     - water-system-monitor/ld8001h_reader.h
     - water-system-monitor/reporting_gate.h
     - water-system-monitor/radar_reporting.h
+    - water-system-monitor/pressure_trace.h
     - water-system-monitor/pressure_startup.h
     - water-system-monitor/pressure_settings.h
     - water-system-monitor/pressure_recognition.h
+    - water-system-monitor/pressure_shutdown.h
     - water-system-monitor/pressure_loop.h
     - water-system-monitor/pressure_trace_response.h
   on_boot:
@@ -17,7 +19,8 @@ esphome:
             water_monitor::pressure_loop().settings().restore(
                 *id(startup_minimum_pressure), *id(startup_collapse_pressure),
                 *id(pump_engagement_pressure_drop), *id(pump_engagement_maximum_pressure),
-                *id(startup_fault_surge_pressure));
+                *id(startup_fault_surge_pressure), *id(shutdown_pressure_threshold),
+                *id(shutdown_pressure_rise));
     - priority: -100
       then:
         - lambda: |-
@@ -62,6 +65,13 @@ api:
             data: !lambda |-
               const auto &capture = water_monitor::pressure_loop().startup();
               water_monitor::write_pressure_trace(root, capture.previous_trace());
+    - action: get_pressure_shutdown
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              const auto &capture = water_monitor::pressure_loop().shutdown();
+              water_monitor::write_pressure_trace(root, capture.trace(), capture.active());
     - action: get_radar_frame_rate
       supports_response: only
       then:
@@ -174,6 +184,28 @@ number:
       - lambda: |-
           water_monitor::pressure_loop().settings().edit(
               *id(startup_fault_surge_pressure), &water_monitor::PressureSettings::fault_surge, x);
+
+  - <<: *pressure_setting
+    id: shutdown_pressure_threshold
+    name: Shutdown Pressure Threshold
+    min_value: 30
+    max_value: 90
+    initial_value: 55
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(shutdown_pressure_threshold), &water_monitor::PressureSettings::shutdown_threshold, x);
+
+  - <<: *pressure_setting
+    id: shutdown_pressure_rise
+    name: Shutdown Pressure Rise
+    min_value: 0.5
+    max_value: 100
+    initial_value: 10
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(shutdown_pressure_rise), &water_monitor::PressureSettings::shutdown_rise, x);
 
 text_sensor:
   - platform: template

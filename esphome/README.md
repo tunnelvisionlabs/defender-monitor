@@ -23,9 +23,9 @@ divider to be present. Both analog channels use single-ended measurements.
   latches zero until at least 4.05 mA. Outside 3.90–20.00 mA the reading becomes
   unknown and the latch clears. Validity and zero transitions report
   immediately.
-  [Startup and retry capture](water-system-monitor/startup-capture.md) adds 100
-  ms live reporting slots, two buffered traces, summary diagnostics, and locally
-  adjustable startup recognition.
+  [Startup, retry, and shutdown capture](water-system-monitor/startup-capture.md)
+  adds 100 ms live reporting slots, two startup traces, one shutdown trace,
+  summary diagnostics, and adjustable recognition thresholds.
 - **Conductivity** is sampled every second and reports a 0.5 µS/cm change or a
   60 s refresh. A recorder voltage at or below 5 mV, above 10 V, or missing for
   5 s yields an unknown reading. The voltage diagnostic reports the
@@ -67,7 +67,7 @@ Supply these three keys in `local/esphome/secrets.yaml` for the example.
 Wi-Fi provisioning uses Improv Serial or the captive portal. The package
 contains no home network settings. The ESPHome API uses a 20 ms batch delay.
 Both Wi-Fi and API reboot timeouts are disabled so local sampling can continue
-during a disconnection. The two pressure traces reside in RAM.
+during a disconnection. Pressure traces reside in RAM.
 
 ## Build and test without a device
 
@@ -92,9 +92,9 @@ ctest --test-dir .cache/wm-host --output-on-failure
 
 The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
-conversion and gating, startup and retry capture, recognition, pressure
-settings, and JSON trace responses. Physical wiring, actual sampling cadence,
-and Home Assistant delivery require separate checks.
+conversion and gating, startup, retry, and shutdown capture, recognition,
+pressure settings, and JSON trace responses. Physical wiring, actual sampling
+cadence, and Home Assistant delivery require separate checks.
 
 To validate and compile a private node deliberately, substitute the path to its
 entry file in the following example. These commands leave the device alone.

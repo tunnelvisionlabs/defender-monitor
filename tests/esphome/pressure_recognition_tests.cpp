@@ -1,37 +1,9 @@
-#include "pressure_loop.h"
+#include "pressure_replay.h"
 
-#ifdef NDEBUG
-#undef NDEBUG
-#endif
-#include <cassert>
 #include <cmath>
 #include <cstdio>
 
 using State = water_monitor::StartupRecognition::State;
-
-// Offsets are relative to the observed rise. Cross millis() wrap mid-attempt.
-struct Replay {
-  water_monitor::PressureLoop loop;
-  uint32_t rise = UINT32_MAX - 5000;
-  uint32_t next = 0;
-
-  Replay() {
-    for (uint32_t age = 2050; age; age -= 50) loop.update(0.48f, rise - age);
-    assert(loop.recognition().state == State::Waiting);
-  }
-
-  void through(uint32_t end, float psi) {
-    for (; next <= end; next += 50) loop.update(0.48f + 0.0192f * psi, rise + next);
-  }
-
-  void engage() {
-    through(3950, 38);
-    assert(loop.recognition().state == State::Starting);
-    through(4000, 28);
-    assert(loop.recognition().state == State::Engaged);
-    assert(loop.recognition().engagement_ms == 4000);
-  }
-};
 
 static void collapse_before_four_seconds_is_latched_during_capture() {
   Replay r;
@@ -154,10 +126,8 @@ static void a_residual_retry_uses_the_new_fault_threshold_and_fresh_offsets() {
   r.through(7050, 51);
   const auto &result = r.loop.recognition();
   assert(result.state == State::FaultSurge && result.confirmed_ms == 7050);
-  r.through(17000, 7);
-  r.rise += r.next;
-  r.next = 0;
-  r.through(0, 20);
+  r.through(14950, 7);
+  r.retry();
   assert(r.loop.startup().number() == 2 && result.state == State::Starting);
   assert(result.engagement_ms == -1 && result.onset_ms == -1 && result.confirmed_ms == -1);
   assert(r.loop.startup().previous_trace().complete);

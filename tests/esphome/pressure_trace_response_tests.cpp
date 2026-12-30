@@ -1,5 +1,6 @@
 // Add the ESPHome build's managed_components/bblanchon__arduinojson/src
 // to the host include path to exercise the same serializer as the ESP32.
+#include "pressure_replay.h"
 #include "pressure_trace_response.h"
 
 #ifdef NDEBUG
@@ -52,7 +53,40 @@ static void retry_keeps_first_trace_readable_including_missing_values() {
   assert(std::strcmp(first, previous) == 0);
 }
 
+static void shutdown_response_retains_attempt_and_measured_offsets_across_a_retry() {
+  Replay r;
+  ArduinoJson::JsonDocument response;
+  const auto &capture = r.loop.shutdown();
+  auto read = [&] {
+    write_pressure_trace(response.to<ArduinoJson::JsonObject>(), capture.trace(), capture.active());
+  };
+  r.run();
+  read();
+  assert(response.size() == 2 && response["status"] == "Waiting");
+  r.sample(60);
+  read();
+  assert(response.size() == 2 && response["number"] == 1 && response["status"] == "Recording");
+  r.sample(NAN);
+  r.next += 200;
+  r.through(35050, 25);
+  r.retry();
+  read();
+  assert(response["number"] == 1 && response["status"] == "Incomplete");
+  assert(response["count"] == 437 && response["offset_ms"].size() == 437);
+  assert(response["offset_ms"][0] == -2000 && response["offset_ms"][40] == 0);
+  assert(response["psi"][40] == 60 && response["psi"][41].isNull());
+  assert(response["offset_ms"][42] == 300 && response["offset_ms"][436] == 20000);
+  r.run();
+  r.sample(55);
+  r.through(35050, 20);
+  read();
+  assert(response["number"] == 2 && response["status"] == "Complete");
+  assert(response["count"] == 441 && response["psi"].size() == 441);
+  assert(response["psi"][40] == 55 && response["offset_ms"][440] == 20000);
+}
+
 int main() {
   retry_keeps_first_trace_readable_including_missing_values();
+  shutdown_response_retains_attempt_and_measured_offsets_across_a_retry();
   std::puts("Pressure trace responses passed");
 }

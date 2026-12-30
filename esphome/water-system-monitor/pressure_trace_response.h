@@ -2,15 +2,18 @@
 
 #include <ArduinoJson.h>
 
-#include "pressure_startup.h"
+#include <cmath>
+
+#include "pressure_trace.h"
 
 namespace water_monitor {
 
 // Serialize one snapshot on the sampler loop. Never return a partially
 // recorded trace or combine two traces in one ESPHome API response.
-inline void write_pressure_trace(ArduinoJson::JsonObject root,
-                                 const PressureStartup::Trace &trace,
-                                 bool recording = false) {
+template<size_t Capacity>
+void write_pressure_trace(ArduinoJson::JsonObject root,
+                          const PressureTrace<Capacity> &trace,
+                          bool recording = false) {
   root["number"] = trace.number;
   root["status"] = trace.number == 0 ? "Waiting" : recording ? "Recording" :
                    trace.complete ? "Complete" : "Incomplete";
