@@ -52,52 +52,100 @@ inline RadarFrameRate &radar_frame_rate() {
   return rate;
 }
 
+// Count real conversions in (now - 3 s, now], including invalid frames.
+// The cap covers twice the usual 10 Hz stream. At higher rates keep the
+// newest 64. The same fraction works for a 1 Hz Modbus source.
+class RadarCoverage {
+ public:
+  void clear() { size_ = 0; }
+
+  void add(uint32_t at, bool valid) {
+    samples_[head_] = {at, valid};
+    head_ = (head_ + 1) % samples_.size();
+    if (size_ < samples_.size()) ++size_;
+  }
+
+  bool supported(uint32_t now) const {
+    size_t total = 0, valid = 0;
+    uint32_t latest = 0;
+    bool distinct = false;
+    while (total < size_) {
+      const auto &p = samples_[(head_ + samples_.size() - 1 - total) % samples_.size()];
+      if (now - p.at >= 3000) break;
+      ++total;
+      if (!p.valid) continue;
+      if (!valid) latest = p.at;
+      else if (p.at != latest) distinct = true;
+      ++valid;
+    }
+    // A burst in one UART drain cannot by itself establish recovery.
+    return distinct && valid * 3 >= total * 2 && now - latest <= 1000;
+  }
+
+ private:
+  struct Sample { uint32_t at; bool valid; };
+  std::array<Sample, 64> samples_{};
+  size_t head_ = 0, size_ = 0;
+};
+
 // One per LD8001H, called synchronously on the ESPHome loop. Reports are
 // radar distances in metres. All direction decisions refer to water level.
 class RadarReportGate {
  public:
-  // Called for each received filtered frame, before the 1 Hz decision.
-  // Invalid frames and stale gaps interrupt a sustained refill, even when
-  // fresh data arrives before the next check. Never average across a gap.
+  // Call once per decoded filtered frame (metres or NaN) before the 1 Hz
+  // decision. Use measured monotonic ms and the reader's stale-gap flag.
   void sample(float metres, uint32_t now, bool after_gap) {
-    fresh_ = true;
-    if (after_gap) {
+    if (after_gap || (have_frame_ && now - last_frame_at_ >= 3000)) {
+      coverage_.clear();
+      restart_ = true;
+      fresh_ = false;
       averaging_ = false;
       count_ = 0;
     }
-    if (!std::isfinite(metres)) {
-      // An isolated invalid frame contributes no weight. If the latest
-      // reading is still invalid at the check, report() ends the window.
+    have_frame_ = received_ = true;
+    last_frame_at_ = now;
+    latest_valid_ = std::isfinite(metres);
+    coverage_.add(now, latest_valid_);
+    if (!latest_valid_) {
+      // A missing reading breaks continuous small-refill evidence but
+      // contributes no weight to a supported pressurized window.
       count_ = 0;
       return;
     }
     // Both protocols resolve millimetres. Comparing in that unit avoids a
     // 10 mm change appearing just below threshold due to float subtraction.
     const auto mm = static_cast<uint16_t>(std::lround(metres * 1000.0f));
+    latest_mm_ = mm;
+    fresh_ = true;
     if (averaging_) {
       // Count each decoded frame once, even if several arrive together or
       // the distance repeats. The idle history capacity does not limit this.
       fill_sum_mm_ += mm;
       ++fill_count_;
-      last_frame_at_ = now;
     } else {
       observe_idle(mm, now);
     }
   }
 
-  // Call once per reader observation, passing the latest filtered distance
-  // in metres, local pressure in psi, and monotonic time in ms. Empty means
-  // suppress. A returned NaN publishes loss of valid radar data immediately.
-  std::optional<float> report(float metres, float psi, uint32_t now) {
-    const bool fresh = fresh_;
-    fresh_ = false;
-    if (!std::isfinite(metres)) {
+  // Call at each reader check with local psi (NaN if unknown) and monotonic
+  // ms. Return metres, NaN on loss, or nothing to hold the previous report.
+  // Silence retains the last report until the reader's 3 s stale deadline.
+  std::optional<float> report(float psi, uint32_t now) {
+    const bool fresh = fresh_, received = received_, restart = restart_;
+    fresh_ = received_ = restart_ = false;
+    const bool stale = !have_frame_ || now - last_frame_at_ >= 3000;
+    const bool available = std::isfinite(reported_distance_mm_);
+    if (stale || (received ? !coverage_.supported(now) : !available)) {
       averaging_ = false;
       count_ = 0;
-      if (reported_ && !std::isfinite(reported_distance_mm_)) return std::nullopt;
+      // Rebuild confidence from new samples. A post-gap frame already
+      // belongs to the new history, even if it arrived before this check.
+      if (stale || (available && !restart)) coverage_.clear();
+      if (stale) have_frame_ = false;
+      if (reported_ && !available) return std::nullopt;
       return publish(NAN, now);
     }
-    const float mm = std::round(metres * 1000.0f);
+    const float mm = latest_mm_;
     // Inlet pressure alone cannot distinguish production from a flush.
     const bool filling = radar_high_pressure(psi);
     if (filling != averaging_) {
@@ -107,13 +155,13 @@ class RadarReportGate {
       count_ = 0;
       if (filling) {
         start_fill_window(now);
-      } else if (fresh) {
-        observe_idle(static_cast<uint16_t>(mm), last_frame_at_);
+      } else if (fresh && latest_valid_) {
+        observe_idle(latest_mm_, last_frame_at_);
       }
     }
     // The reader can repeat a cached observation before its 3 s timeout.
     // Never turn a pressure change alone into a fresh distance measurement.
-    if (fresh && !std::isfinite(reported_distance_mm_)) return publish(mm, now);
+    if (fresh && (!available || restart)) return publish(mm, now);
     if (averaging_) {
       if (now - fill_start_ < kFillMs) return std::nullopt;
       const auto samples = fill_count_;
@@ -186,6 +234,9 @@ class RadarReportGate {
   uint32_t held_since_ = 0, reported_at_ = 0;
   uint32_t fill_start_ = 0, fill_count_ = 0, last_frame_at_ = 0;
   uint64_t fill_sum_mm_ = 0;
+  RadarCoverage coverage_;
+  uint16_t latest_mm_ = 0;
+  bool received_ = false, have_frame_ = false, restart_ = false, latest_valid_ = false;
   float reported_distance_mm_ = NAN;
   bool reported_ = false, fresh_ = false, averaging_ = false;
 };

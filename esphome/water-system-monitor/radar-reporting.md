@@ -11,9 +11,53 @@ The reporting logic compares distances in millimetres and publishes metres. The
 raw diagnostic stays separate. Tank geometry, volume calculations, and display
 unit conversions belong downstream.
 
-The first valid reading at boot or after an unavailable state goes out at the
-next check. The most recent local pressure sample selects the rule. A failed
-conversion or a pressure sample older than 150 ms counts as unknown.
+## Availability
+
+At a check with new frames, the monitor looks back over the preceding 3 s,
+excluding the exact left boundary. It uses the newest 64 frames if the window is
+busier than usual. A distance needs all three conditions.
+
+- At least two valid filtered frames have different arrival times.
+- At least two thirds of the decoded frames have valid filtered distances.
+- The most recent valid distance is at most 1 s old.
+
+This gives a 1 Hz Modbus input room for one miss among three replies. At 10 Hz
+the same rule allows ten misses in thirty frames. The age limit prevents a good
+early cluster from masking continuing target loss. An isolated valid frame or a
+burst at one timestamp cannot establish recovery alone.
+
+At boot and after loss, the first supported check reports the latest valid
+reading. Losing confidence clears earlier evidence and unfinished estimates.
+With continuing invalid input, the monitor reports loss no later than the first
+check more than 1 s after the last valid sample. During silence the monitor
+holds without publishing until the first check at least 3 s after the last
+frame. A gap of 3 s also starts fresh evidence when a new frame arrives before
+that check.
+
+The latest local pressure selects the reporting rule. A failed conversion or a
+pressure sample older than 150 ms counts as unknown.
+
+### Comparing availability
+
+The `radar_availability_tests` replay scores seconds 3 to 20 after startup. The
+same 10 Hz frames at 2 and 30 psi gave the results below. Each pair compares the
+previous latest-field check with the new coverage check, in that order. False
+transitions count both edges of a spurious outage or recovery. Loss delay starts
+at the first invalid frame or the last frame before silence. Recovery delay
+starts at the first frame of stable input.
+
+| Input                             | False transitions | Unavailable (s) | Loss delay (s) | Recovery delay (s) |
+| --------------------------------- | ----------------- | --------------- | -------------- | ------------------ |
+| One miss at 5.9 or 6.1 s          | 0 / 0             | 0 / 0           | —              | —                  |
+| One miss at the 6 s check         | 2 / 0             | 1 / 0           | —              | —                  |
+| Invalid from 6 to 7 s inclusive   | 0 / 0             | 2 / 1           | 0 / 1          | 0.9 / 0.9          |
+| Invalid from 6 until 14 s         | 0 / 0             | 8 / 9           | 0 / 1          | 0 / 2              |
+| Same, one good frame at 10 s      | 2 / 0             | 7 / 9           | 0 / 1          | 0 / 2              |
+| Last frame at 6 s, resume at 14 s | 0 / 0             | 5 / 6           | 3 / 3          | 0 / 1              |
+
+The extra unavailable time buys protection against short false recoveries.
+Acquisition can also take an extra check at startup. At rates too slow to supply
+two distinct arrivals within 3 s, the distance stays unavailable.
 
 ## Above 20 psi
 
@@ -25,11 +69,11 @@ windows do not overlap. The mean retains fractional millimetres and becomes the
 next reference. Both rising and falling levels use this rule, including changes
 of 10 mm or more.
 
-An isolated invalid frame is skipped. An invalid reading at the check or a stale
-gap discards the unfinished window. A window with no fresh frame at its closing
-check produces no report. A pressure change to 20 psi or below, or to unknown,
-cancels averaging and restores the normal rules at that check. Permeate flushes
-above 20 psi also use averaging.
+An isolated invalid frame is skipped, including at a check when the window still
+has enough support. A window with no fresh valid frame at its closing check
+produces no report. A pressure change to 20 psi or below, or to unknown, cancels
+averaging and restores the normal rules at that check. Permeate flushes above 20
+psi also use averaging.
 
 For example, 27 frames at 800 mm and 3 at 815 mm give 801.5 mm. The live entity
 receives 0.8015 m. Home Assistant may round for display.

@@ -390,7 +390,7 @@ interval:
           bench::RadarObservation observation;
           if (reader.take_observation(now, observation)) {
             const auto psi = water_monitor::pressure_loop().latest_psi(now);
-            const auto report = distance_gate.report(observation.filtered_metres, psi, now);
+            const auto report = distance_gate.report(psi, now);
             water_monitor::radar_trace().check(now, psi, report);
             if (report) id(radar_distance).publish_state(*report);
             if (raw_gate.should_publish(observation.raw_metres, now)) {

@@ -36,7 +36,7 @@ static void decoded_pairs_stay_aligned_with_checks_across_millis_wrap() {
     RadarObservation obs;
     const uint32_t now = start + ms;
     assert(reader.take_observation(now, obs));
-    trace.check(now, psi, gate.report(obs.filtered_metres, psi, now));
+    trace.check(now, psi, gate.report(psi, now));
   };
   rate.tick(start);
   feed(0, "R=1.125 F=0.875\r\nR=1.125 R=0.875\n");
@@ -65,12 +65,14 @@ static void decoded_pairs_stay_aligned_with_checks_across_millis_wrap() {
   const auto events = d["events"];
   assert(events.size() == 12 && events[0][1] == "ASCII" && events[1][0] == 0);
   assert(events[0][2] == 1.125f && events[1][3] == 0.875f);
-  assert(events[2][1] == "low" && events[2][2] == 20 && events[2][3] == 0.875f);
+  // Both initial frames were drained at once. The pair cannot establish
+  // availability without an observation at another time.
+  assert(events[2][1] == "low" && events[2][2] == 20 && events[2][3].isNull());
   assert(events[3][0] == 1000 && events[3][1] == "high" && events[3][3] == "held");
   assert(events[4][1] == "unknown" && events[4][2].isNull() && events[4][3] == "held");
   assert(events[5][0] == 2000 && events[5][2].isNull() && events[5][3] == 0.875f);
   assert(events[6][2].isNull() && events[6][3].isNull());
-  assert(events[8][2] == 1 && events[8][3].isNull() && events[9][3].isNull());
+  assert(events[8][2] == 1 && events[8][3].isNull() && events[9][3] == "held");
 }
 
 static void modbus_has_no_raw_measurement_or_raw_invalid_run() {

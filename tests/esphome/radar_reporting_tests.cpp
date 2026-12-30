@@ -15,7 +15,19 @@ using water_monitor::RadarReportGate;
 static std::optional<float> step(RadarReportGate &gate, float metres, uint32_t now,
                                  float psi = 0.0f) {
   gate.sample(metres, now, false);
-  return gate.report(metres, psi, now);
+  return gate.report(psi, now);
+}
+
+// Begin with two arrivals at the usual 10 Hz before the first decision.
+static std::optional<float> start_reporting(RadarReportGate &gate, float metres, uint32_t now,
+                                            float psi = 0.0f) {
+  gate.sample(metres, now - 100, true);
+  return step(gate, metres, now, psi);
+}
+
+static void feed_initial_frame(bench::Ld8001hReader &reader, uint32_t first_check) {
+  const char *p = "R=000.810 F=000.810\n";
+  while (*p) reader.feed(*p++, first_check - 100);
 }
 
 static void expect(std::optional<float> value, float metres) {
@@ -24,7 +36,7 @@ static void expect(std::optional<float> value, float metres) {
 
 static void idle_drawdown_reports_immediately_and_a_small_rebound_is_held() {
   RadarReportGate gate;
-  expect(step(gate, 0.739f, 0, 2), 0.739f);
+  expect(start_reporting(gate, 0.739f, 0, 2), 0.739f);
   // Water falls 5 mm, then appears to regain those 5 mm while idle.
   expect(step(gate, 0.744f, 1000, 2), 0.744f);
   assert(!step(gate, 0.739f, 2000, 2));
@@ -44,9 +56,9 @@ static void idle_rules_apply_at_or_below_twenty_and_without_pressure() {
   const float pressures[] = {2.0f, 20.0f, NAN};
   for (float psi : pressures) {
     RadarReportGate draw, small_refill, large_refill;
-    expect(step(draw, 0.739f, 0, psi), 0.739f);
-    expect(step(small_refill, 0.739f, 0, psi), 0.739f);
-    expect(step(large_refill, 0.739f, 0, psi), 0.739f);
+    expect(start_reporting(draw, 0.739f, 0, psi), 0.739f);
+    expect(start_reporting(small_refill, 0.739f, 0, psi), 0.739f);
+    expect(start_reporting(large_refill, 0.739f, 0, psi), 0.739f);
     expect(step(draw, 0.744f, 1000, psi), 0.744f);
     expect(step(large_refill, 0.729f, 1000, psi), 0.729f);
     for (uint32_t t = 1000; t < 61000; t += 1000)
@@ -61,7 +73,7 @@ static void pressure_decisions_use_fresh_samples_even_when_ha_has_not_updated() 
   assert(std::isnan(loop.latest_psi(0)));
   assert(loop.update(0.864f, 0).publish);
   assert(loop.latest_psi(0) == 20.0f);
-  expect(step(gate, 1.000f, 0, loop.latest_psi(0)), 1.000f);
+  expect(start_reporting(gate, 1.000f, 0, loop.latest_psi(0)), 1.000f);
   assert(!step(gate, 0.999f, 1000, 20.0f));
   // One ADC count above 20 psi is invisible to the normal 1 psi gate.
   assert(!loop.update(0.864125f, 1990).publish);
@@ -86,6 +98,7 @@ static void sustained_refill_uses_each_filtered_frame_in_the_final_five_seconds(
     gate.sample(frame.filtered_metres, at, gap);
   });
   bench::RadarObservation obs;
+  feed_initial_frame(reader, 0);
   for (uint32_t t = 0; t <= 61000; t += 100) {
     // The final 50 samples include 45 readings at 802 mm and 5 at 807 mm.
     const unsigned mm = t == 0 ? 810 : t <= 56000 ? 801 : t % 1000 == 0 ? 807 : 802;
@@ -94,7 +107,7 @@ static void sustained_refill_uses_each_filtered_frame_in_the_final_five_seconds(
     for (const char *p = frame; *p; ++p) reader.feed(*p, t);
     assert(!reader.poll_due(t));
     if (!reader.take_observation(t, obs)) continue;
-    const auto out = gate.report(obs.filtered_metres, 5.0f, t);
+    const auto out = gate.report(5.0f, t);
     if (t == 0) expect(out, 0.810f);
     else if (t < 61000) assert(!out);
     else expect(out, 0.8025f);
@@ -106,7 +119,7 @@ static void sustained_refill_uses_each_filtered_frame_in_the_final_five_seconds(
 
 static void returning_to_baseline_restarts_the_minute_even_between_checks() {
   RadarReportGate gate;
-  expect(step(gate, 0.810f, 0), 0.810f);
+  expect(start_reporting(gate, 0.810f, 0), 0.810f);
   for (uint32_t t = 1000; t < 61000; t += 1000) assert(!step(gate, 0.803f, t));
   gate.sample(0.810f, 60500, false);
   for (uint32_t t = 61000; t < 121000; t += 1000) assert(!step(gate, 0.802f, t));
@@ -121,39 +134,44 @@ static void stale_gap_between_decisions_restarts_the_minute() {
     gate.sample(frame.filtered_metres, at, gap);
   });
   bench::RadarObservation obs;
-  for (uint32_t t = 0; t <= 121000; t += 1000) {
+  feed_initial_frame(reader, 0);
+  for (uint32_t t = 0; t <= 123000; t += 1000) {
     // A new frame at exactly 3 s arrives before a NoData observation.
     if (t != 59000 && t != 60000) {
-      const char *p = t ? "R=000.802 F=000.802\n" : "R=000.810 F=000.810\n";
+      const char *p = !t ? "R=000.810 F=000.810\n" :
+                      t <= 62000 ? "R=000.802 F=000.802\n" : "R=000.796 F=000.796\n";
       while (*p) reader.feed(*p++, t);
     }
     assert(reader.take_observation(t, obs));
-    const auto result = gate.report(obs.filtered_metres, 0.0f, t);
+    const auto result = gate.report(0.0f, t);
     if (t == 0) expect(result, 0.810f);
-    else if (t < 121000) assert(!result);
-    else expect(result, 0.802f);
+    else if (t == 61000) assert(result && std::isnan(*result));
+    else if (t == 62000) expect(result, 0.802f);
+    else if (t < 123000) assert(!result);
+    else expect(result, 0.796f);
   }
 }
 
 static void invalid_or_cached_frames_cannot_create_a_false_report() {
   RadarReportGate gate;
-  assert(std::isnan(gate.report(NAN, NAN, 0).value()));
-  assert(!gate.report(NAN, 0, 1000));
-  expect(step(gate, 0.905f, 2000), 0.905f);
+  assert(std::isnan(gate.report(NAN, 0).value()));
+  assert(!gate.report(0, 1000));
+  expect(start_reporting(gate, 0.905f, 2000), 0.905f);
   for (uint32_t t = 3000; t < 63000; t += 1000) assert(!step(gate, 0.901f, t));
-  assert(!gate.report(0.901f, 30, 63000));
-  assert(!gate.report(0.901f, 0, 64000));
-  assert(std::isnan(gate.report(NAN, 0, 65000).value()));
+  assert(!gate.report(30, 63000));
+  assert(!gate.report(0, 64000));
+  assert(std::isnan(gate.report(0, 65000).value()));
   assert(!step(gate, NAN, 66000));
-  expect(step(gate, 0.902f, 67000), 0.902f);
-  assert(!step(gate, 0.901f, 68000));
+  assert(!step(gate, 0.902f, 67000));
+  expect(step(gate, 0.901f, 68000), 0.901f);
+  assert(!step(gate, 0.900f, 69000));
 }
 
 static void immediate_rules_win_when_the_average_is_due_even_across_wrap() {
   constexpr uint32_t start = std::numeric_limits<uint32_t>::max() - 58000;
   for (unsigned scenario = 0; scenario < 4; ++scenario) {
     RadarReportGate gate;
-    expect(step(gate, 0.810f, start), 0.810f);
+    expect(start_reporting(gate, 0.810f, start), 0.810f);
     for (uint32_t t = 1000; t < 61000; t += 1000)
       assert(!step(gate, 0.804f, start + t));
     const auto end = start + 61000;
@@ -174,6 +192,8 @@ static void filling_reports_all_filtered_frames_once_per_three_seconds() {
   bench::RadarObservation obs;
   const uint32_t start = std::numeric_limits<uint32_t>::max() - 1200;
   assert(std::isnan(rate.last().hz()));
+  rate.tick(start - 100);
+  feed_initial_frame(reader, start);
   for (uint32_t t = 0; t <= 10000; t += 20) {
     const uint32_t now = start + t;
     rate.tick(now);
@@ -188,7 +208,7 @@ static void filling_reports_all_filtered_frames_once_per_three_seconds() {
     }
     assert(!reader.poll_due(now));
     if (!reader.take_observation(now, obs)) continue;
-    const auto r = gate.report(obs.filtered_metres, 20.01f, now);
+    const auto r = gate.report(20.01f, now);
     if (!t) expect(r, 0.810f);
     else if (t == 3000) expect(r, 0.8015f);
     else if (t == 6000 || t == 9000) expect(r, 0.7865f);
@@ -202,17 +222,17 @@ static void filling_reports_all_filtered_frames_once_per_three_seconds() {
 
 static void fill_mean_weights_frames_equally_and_skips_cached_or_invalid_values() {
   RadarReportGate gate;
-  expect(step(gate, 0.900f, 0, 30), 0.900f);
+  expect(start_reporting(gate, 0.900f, 0, 30), 0.900f);
   // A dense group exceeds the 64-point idle history. The later frame
   // must have exactly the same weight as each member of that group.
   for (uint32_t t = 1; t <= 99; ++t) gate.sample(0.800f, t, false);
-  assert(!gate.report(0.800f, 30, 1000));
-  assert(!gate.report(0.800f, 30, 2000));
+  assert(!gate.report(30, 1000));
+  assert(!gate.report(30, 2000));
   gate.sample(NAN, 2700, false);
   expect(step(gate, 0.900f, 3000, 30), 0.801f);
   assert(!step(gate, 0.850f, 4000, 30));
-  assert(!gate.report(0.850f, 30, 5000));
-  assert(!gate.report(0.850f, 30, 6000));  // No fresh frame at the deadline.
+  assert(!gate.report(30, 5000));
+  assert(!gate.report(30, 6000));  // No fresh frame at the deadline.
   assert(!step(gate, 0.820f, 6500, 30));
   assert(!step(gate, 0.830f, 8000, 30));
   expect(step(gate, 0.840f, 9000, 30), 0.830f);
@@ -220,23 +240,26 @@ static void fill_mean_weights_frames_equally_and_skips_cached_or_invalid_values(
 
 static void loss_recovery_and_pressure_transitions_clear_incomplete_windows() {
   RadarReportGate gate;
-  expect(step(gate, 0.800f, 0, 30), 0.800f);
+  expect(start_reporting(gate, 0.800f, 0, 30), 0.800f);
   assert(!step(gate, 0.600f, 1000, 30));
+  gate.sample(NAN, 1800, false);
   assert(std::isnan(step(gate, NAN, 2000, 30).value()));
+  for (uint32_t t = 2700; t < 3000; t += 100) gate.sample(0.810f, t, false);
   expect(step(gate, 0.810f, 3000, 30), 0.810f);
   assert(!step(gate, 0.500f, 4000, 30));
   gate.sample(0.850f, 7000, true);
-  assert(!gate.report(0.850f, 30, 7000));
-  assert(!step(gate, 0.700f, 8000, 30));
+  assert(std::isnan(gate.report(30, 7000).value()));
+  expect(step(gate, 0.700f, 8000, 30), 0.700f);
   assert(!step(gate, 0.800f, 9000, 30));
-  expect(step(gate, 0.900f, 10000, 30), 0.800f);
-  assert(!step(gate, 0.780f, 11000, 30));
+  assert(!step(gate, 0.900f, 10000, 30));
+  expect(step(gate, 0.700f, 11000, 30), 0.800f);
+  assert(!step(gate, 0.780f, 12000, 30));
   // Exactly 20 psi resumes immediate drawdown and starts a new idle hold.
-  expect(step(gate, 0.801f, 12000, 20), 0.801f);
-  assert(!step(gate, 0.795f, 13000, 21));
+  expect(step(gate, 0.801f, 13000, 20), 0.801f);
   assert(!step(gate, 0.795f, 14000, 21));
-  for (uint32_t t = 15000; t < 75000; t += 1000) assert(!step(gate, 0.795f, t, 20));
-  expect(step(gate, 0.795f, 75000, 20), 0.795f);
+  assert(!step(gate, 0.795f, 15000, 21));
+  for (uint32_t t = 16000; t < 76000; t += 1000) assert(!step(gate, 0.795f, t, 20));
+  expect(step(gate, 0.795f, 76000, 20), 0.795f);
 }
 
 static void frame_rate_distinguishes_invalid_frames_from_no_input() {
