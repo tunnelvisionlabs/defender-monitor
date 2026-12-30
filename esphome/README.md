@@ -94,6 +94,10 @@ finite reserve without refill. The
 [standalone replay](water-system-monitor/reserve-replay.md) shows how much the
 estimates can lag a sudden change in consumption.
 
+The [sustained water loss diagnostics](water-system-monitor/water-loss.md) track
+uninterrupted quiet observations. The monitor evaluates background loss
+independently of the short-term rates and reserve forecasts.
+
 ### Estimated TDS
 
 **Estimated TDS** reports estimated total dissolved solids in ppm. The

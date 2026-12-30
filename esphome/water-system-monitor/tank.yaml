@@ -11,6 +11,8 @@ esphome:
     - refill_watch.h
     - refill_history.h
     - refill_storage.h
+    - loss_window.h
+    - loss_monitor.h
   on_loop:
     then:
       - lambda: |-
@@ -22,6 +24,10 @@ esphome:
           cycle.update(now, pressure, water_monitor::pressure_loop(), level);
           auto &watch = water_monitor::refill_watch();
           watch.update(now, pressure, cycle, level);
+          auto &loss = water_monitor::loss_monitor();
+          loss.update(now, level, pressure, cycle, watch);
+          loss.publish(*id(sustained_water_loss_measurement_active),
+                       *id(sustained_water_loss_measurement_window));
           cycle.publish(*id(defender_operating_state), *id(defender_refill_outcome));
           watch.publish(*id(defender_refill_requested), *id(defender_refill_overdue),
                         *id(defender_refill_reason), *id(defender_time_until_refill_overdue));
@@ -268,6 +274,11 @@ number:
 
 binary_sensor:
   - platform: template
+    id: sustained_water_loss_measurement_active
+    name: Sustained Water Loss Measurement Active
+    entity_category: diagnostic
+
+  - platform: template
     id: defender_refill_requested
     name: Defender Refill Requested
 
@@ -328,6 +339,15 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: sustained_water_loss_measurement_window
+    name: Sustained Water Loss Measurement Window
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 3
+    update_interval: never
+
   - platform: template
     id: defender_time_to_empty_without_refill
     name: Defender Time to Empty Without Refill
