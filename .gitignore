@@ -1,5 +1,8 @@
 # Private installation configuration, calibration, captures, and logs
 /local/
+.esphome/
+secrets.yaml
+secrets.yml
 .env
 .env.*
 !.env.example

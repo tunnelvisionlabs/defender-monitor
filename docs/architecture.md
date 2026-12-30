@@ -1,6 +1,14 @@
 # Architecture
 
-## Implemented data flow
+## Independent water sensors
+
+The [ESPHome package](../esphome/README.md) runs on a separate ESP32. It reads
+the ADS1115, relay contact, and radar, and sends measurements and startup
+diagnostics over the ESPHome native API. The camera firmware has its own build,
+update path, and device identity. A pressure rise can occur during a flush, so
+this sensor alone cannot establish the panel state.
+
+## Camera monitor data flow
 
 ```text
 Defender control panel

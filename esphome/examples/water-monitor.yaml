@@ -1,0 +1,11 @@
+# Copy to local/esphome/ and supply secrets.yaml alongside the copy.
+esphome:
+  name: example-water
+  friendly_name: Example water monitor
+
+wifi:
+  ap:
+    ssid: Example water setup
+
+packages:
+  monitor: !include ../../esphome/water-system-monitor.yaml

@@ -1,0 +1,8 @@
+# Resolved component versions and IDF registry hashes, checked by tests/esphome/check_build.py
+bblanchon/arduinojson: 7.4.3 5e6aff2bc5bc988b36c8e90c01e637495ee895ad3af93911860c21ec6da79b6a
+esphome/libsodium: 1.10021.12 39bee6f58d2d7fb8f2d30e04133afe60d0b642792196d36cde3a6dd07738fb08
+esphome/noise-c: 0.1.31 12dcc72a8ca1ba82f703aaba07dcddeab6037135a7fa7e73e99af80efd6e565f
+espressif/mdns: 1.15.0 ae75315ecdc03357e40b490cf5b3e8177f98c184236dd93a0e4c6647a18fed67
+idf: 5.5.5
+improv/Improv: 1.2.7
+zorxx/multipart-parser: 1.0.1 a80b98bbdd530829b5a4df54cd8332a265ef4d310392562cf37d4cac548c5fd2

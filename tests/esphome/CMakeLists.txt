@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.20)
+project(water_monitor_tests LANGUAGES CXX)
+enable_testing()
+
+# Use the same serializer that the ESPHome build resolved for the device.
+set(ARDUINOJSON_INCLUDE_DIR "" CACHE PATH "ArduinoJson src directory from the ESPHome build")
+if(NOT EXISTS "${ARDUINOJSON_INCLUDE_DIR}/ArduinoJson.h")
+    message(FATAL_ERROR "Set ARDUINOJSON_INCLUDE_DIR as described in esphome/README.md")
+endif()
+
+foreach(suite IN ITEMS ld8001h_reader pressure_startup pressure_trace_response radar_reporting reporting_gate)
+    add_executable(${suite}_tests ${suite}_tests.cpp)
+    target_compile_features(${suite}_tests PRIVATE cxx_std_17)
+    target_include_directories(${suite}_tests PRIVATE ../../esphome/water-system-monitor)
+    add_test(NAME water_monitor.${suite} COMMAND ${suite}_tests)
+endforeach()
+target_include_directories(pressure_trace_response_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")

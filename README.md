@@ -7,7 +7,11 @@ The device uses a **Seeed Studio XIAO ESP32S3 Sense** and a **Seeed Studio Round
 Display for XIAO**, held over the control panel by a printed carrier. The owner
 supplies the Defender and Home Assistant installation.
 
-## Current status
+The separate [ESPHome water system monitor](esphome/README.md) reads pump inlet
+pressure, conductivity, a relay contact, and tank distance on a second ESP32. It
+reports directly to Home Assistant through the encrypted ESPHome API.
+
+## Camera monitor status
 
 The firmware captures images from the recorded OV3660 profile and shows a live
 Round Display preview. Capture and rendering have bounded ownership and source
@@ -77,6 +81,7 @@ the panel shows; they do not independently measure water quality.
 | Path                 | Purpose                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------ |
 | `firmware/`          | Direct ESP-IDF camera bring-up application and components                            |
+| `esphome/`           | Independent water sensor package, configuration example, and reporting guides        |
 | `integrations/mqtt/` | MQTT implementation boundary                                                         |
 | `hardware/mount/`    | Editable carrier/fit models and measured assembly reference                          |
 | `tests/`             | Firmware/tooling regression tests and CAD export checks                              |

@@ -1,0 +1,104 @@
+# Water system monitor
+
+This ESPHome package runs on an ESP-WROOM-32 development board (`esp32dev`). It
+sends sensor readings to Home Assistant through the encrypted native API. It
+runs independently of the XIAO camera application in
+[`firmware/`](../firmware/README.md). Each device needs its own firmware.
+
+## Inputs and reporting
+
+| Input             | Connection                                 | Reported value                                        |
+| ----------------- | ------------------------------------------ | ----------------------------------------------------- |
+| ADS1115           | I²C address `0x48`, SDA GPIO21, SCL GPIO22 | Shared converter for the two analog inputs            |
+| WIKA A-10         | A0, 4–20 mA across 120 Ω                   | Pump inlet pressure, 0–100 psi                        |
+| Myron L 758II-111 | A1, 10 kΩ series and 3.3 kΩ to ground      | Conductivity, 0–50 µS/cm for a 0–10 V recorder output |
+| Myron relay       | GPIO27, active low with pull-up            | Relay energized after 50 ms debounce                  |
+| Hi-Link LD8001H   | ESP32 RX GPIO25, TX GPIO26, 115200 8N1     | Filtered and raw distances in metres                  |
+
+These are the input circuit assumptions. The firmware expects the shunt and
+divider to be present. Both analog channels use single-ended measurements.
+
+- **Pressure** is sampled every 50 ms. It reports a 1 psi change or a 60 s
+  refresh, normally at most once per second. A reading from 3.90 through 4.00 mA
+  latches zero until at least 4.05 mA. Outside 3.90–20.00 mA the reading becomes
+  unknown and the latch clears. Validity and zero transitions report
+  immediately.
+  [Startup and retry capture](water-system-monitor/startup-capture.md) adds 100
+  ms live reporting slots, two buffered traces, and summary diagnostics.
+- **Conductivity** is sampled every second and reports a 0.5 µS/cm change or a
+  60 s refresh. A recorder voltage at or below 5 mV, above 10 V, or missing for
+  5 s yields an unknown reading. The voltage diagnostic reports the
+  reconstructed recorder voltage. Loop voltage, loop current, and recorder
+  voltage refresh every 60 s and report validity changes.
+- **Radar** averages every valid filtered frame in three-second windows above 20
+  psi. Otherwise, a falling water level reports at the next check. Only small
+  apparent refills are held. See the
+  [distance rules and frame rate action](water-system-monitor/radar-reporting.md).
+  Gallons, TDS, and other derived entities are outside the package.
+
+## Private configuration
+
+Use ESPHome 2026.11.2 in a separate Python environment. The package pins ESP-IDF
+5.5.5 for the original ESP32. Keep each node's entry file and `secrets.yaml`
+together under ignored `local/`. To start a new node, run these commands from
+the repository root in the activated environment.
+
+```powershell
+python -m pip install -r esphome/requirements.txt
+New-Item -ItemType Directory -Path local/esphome
+Copy-Item esphome/examples/water-monitor.yaml local/esphome/water-monitor.yaml
+```
+
+Edit the copy's name, friendly name, and setup access point SSID. It imports
+[the shared package](water-system-monitor.yaml) directly. Keep the example's
+directory depth or adjust its relative include. For an existing device, preserve
+its names and credentials so Home Assistant and OTA retain access. Keep
+`esphome/` free of local overrides and secret files.
+
+Supply these three keys in `local/esphome/secrets.yaml` for the example.
+
+| Key                  | Value                                         |
+| -------------------- | --------------------------------------------- |
+| `api_encryption_key` | Base64-encoded 32-byte native API key         |
+| `ota_password`       | Device's ESPHome OTA password                 |
+| `setup_ap_password`  | Password for the fallback Wi-Fi setup network |
+
+Wi-Fi provisioning uses Improv Serial or the captive portal. The package
+contains no home network settings. The ESPHome API uses a 20 ms batch delay.
+Both Wi-Fi and API reboot timeouts are disabled so local sampling can continue
+during a disconnection. The two pressure traces reside in RAM.
+
+## Build and test without a device
+
+The [example build check](../tests/esphome/check_build.py) creates temporary
+credentials and compiles a fictional node. Use the generated build for tests
+only. The check compares resolved component versions and registry hashes with
+[`components.lock`](components.lock). ESPHome generates the native
+`dependencies.lock` in the build directory with a machine-specific path to
+Improv. The portable check reads Improv's version from its library manifest.
+
+With CMake, Ninja, and a host C++17 compiler available, run from the repository
+root in the same Python environment.
+
+```powershell
+python tests/esphome/check_build.py
+$components = '.cache/wm/.esphome/build/example-water/managed_components'
+cmake -S tests/esphome -B .cache/wm-host -G Ninja `
+  "-DARDUINOJSON_INCLUDE_DIR=$components/bblanchon__arduinojson/src"
+cmake --build .cache/wm-host
+ctest --test-dir .cache/wm-host --output-on-failure
+```
+
+The five suites exercise the production headers with synthetic UART frames,
+voltages, and timestamps. They cover decoding, distance reporting, pressure
+conversion and gating, startup and retry capture, and JSON trace responses.
+Physical wiring, actual sampling cadence, and Home Assistant delivery require
+separate checks.
+
+To validate and compile a private node deliberately, substitute the path to its
+entry file in the following example. These commands leave the device alone.
+
+```powershell
+python -m esphome config local/esphome/water-monitor.yaml
+python -m esphome compile local/esphome/water-monitor.yaml
+```

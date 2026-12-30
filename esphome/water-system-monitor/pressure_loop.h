@@ -1,0 +1,90 @@
+#pragma once
+
+#include "pressure_startup.h"
+#include "reporting_gate.h"
+
+namespace water_monitor {
+
+struct PressureReading {
+  float psi;
+  bool publish;
+  PressureStartup::Event event;
+};
+
+// One instance per 0–100 psi transmitter. Feed each 120 ohm shunt reading in
+// volts and its monotonic time in ms. NaN means unavailable, including timeout.
+// Raw voltage and current diagnostics bypass this zero latch.
+class PressureLoop {
+ public:
+  PressureReading update(float volts, uint32_t now) {
+    const bool was_zero = at_zero_;
+    float psi = NAN;
+    if (!std::isfinite(volts) || volts < kMinimumV || volts > kFullScaleV) {
+      // Do not carry zero through a disconnected loop or a missing sample.
+      at_zero_ = false;
+    } else {
+      if (volts <= kZeroV) {
+        at_zero_ = true;
+      } else if (volts >= kReleaseV) {
+        at_zero_ = false;
+      }
+      // The ADC steps in 125 uV. Round to whole uV before subtracting so
+      // 576 mV maps to exactly 5 psi even with fused multiply-subtract.
+      const float microvolts = std::round(volts * 1000000.0f);
+      psi = at_zero_ ? 0.0f : (microvolts - 480000.0f) / 19200.0f;
+    }
+    latest_psi_ = psi;
+    sampled_at_ = now;
+    const auto event = startup_.record(psi, now);
+    const bool valid = std::isfinite(psi);
+    // Preserve immediate fault, recovery, and zero transitions. During a
+    // capture, use elapsed slots so jitter cannot accumulate or cause replay.
+    const bool transition = !reported_ || valid != last_valid_ || was_zero != at_zero_;
+    const bool burst = startup_.active();
+    const uint32_t slot = burst ? startup_.elapsed_ms(now) / 100 : 0;
+    const bool force = transition || (valid && (event != PressureStartup::Event::None ||
+                                                (burst && slot != last_slot_)));
+    // Outside the burst, leave the 1 psi / 60 s policy at its previous
+    // maximum normal reporting rate of 1 Hz, even during pressure oscillation.
+    const bool publish = (force || (!burst && now - last_report_ >= 1000)) &&
+                         gate_.should_publish(psi, now, force);
+    if (publish) {
+      reported_ = true;
+      last_valid_ = valid;
+      last_report_ = now;
+      last_slot_ = slot;
+    }
+    return {psi, publish, event};
+  }
+
+  const PressureStartup &startup() const { return startup_; }
+
+  // Read on the sampler's loop. A held HA value may be almost a minute old.
+  // Consider the local pressure unknown after three missed 50 ms intervals.
+  float latest_psi(uint32_t now) const {
+    return now - sampled_at_ <= 150 ? latest_psi_ : NAN;
+  }
+
+ private:
+  // Compare in volts to avoid rounding at exact ADC thresholds. Lower and
+  // release limits are application tolerances, not transmitter fault codes.
+  static constexpr float kMinimumV = 0.468f;    // 3.90 mA
+  static constexpr float kZeroV = 0.480f;       // 4.00 mA
+  static constexpr float kReleaseV = 0.486f;    // 4.05 mA
+  static constexpr float kFullScaleV = 2.400f;  // 20.00 mA
+  bool at_zero_ = false;
+  float latest_psi_ = NAN;
+  uint32_t sampled_at_ = 0;
+  bool reported_ = false, last_valid_ = false;
+  uint32_t last_report_ = 0, last_slot_ = 0;
+  PressureStartup startup_;
+  NumericReportGate gate_{60000, 1.0f};
+};
+
+// The sampler and the read-only API action run on the same ESPHome loop.
+inline PressureLoop &pressure_loop() {
+  static PressureLoop loop;
+  return loop;
+}
+
+}  // namespace water_monitor
