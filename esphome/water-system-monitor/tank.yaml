@@ -8,6 +8,8 @@ esphome:
     - refill_levels.h
     - refill_cycle.h
     - refill_watch.h
+    - refill_history.h
+    - refill_storage.h
   on_loop:
     then:
       - lambda: |-
@@ -22,6 +24,13 @@ esphome:
           cycle.publish(*id(defender_operating_state), *id(defender_refill_outcome));
           watch.publish(*id(defender_refill_requested), *id(defender_refill_overdue),
                         *id(defender_refill_reason), *id(defender_time_until_refill_overdue));
+          auto &history = water_monitor::refill_history();
+          std::optional<int64_t> utc;
+          if (id(refill_clock_synced)) utc = id(refill_clock).timestamp_now();
+          history.update(now, utc, cycle, watch, water_monitor::pressure_loop(),
+                         water_monitor::RefillCalibration::current(water_monitor::tank_volume(), cycle),
+                         water_monitor::refill_storage());
+          history.publish(*id(defender_last_successful_refill), *id(defender_refill_recovery_status));
           const auto phase = cycle.off() ? water_monitor::RatePhase::Off : pressure.rate_phase(now);
           if (monitor.poll(now, level, phase, pressure.attempt(), pressure.last_sample_ms(),
                            watch.progress())) {
@@ -43,9 +52,26 @@ esphome:
             watch.start.restore(*id(defender_start_volume));
             watch.start_grace.restore(*id(defender_start_grace));
             watch.interruption_grace.restore(*id(defender_interruption_grace));
+            water_monitor::refill_history().restore(water_monitor::refill_storage(),
+                water_monitor::RefillCalibration::current(tank, cycle));
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
             water_monitor::water_demand().restore(*id(defender_production_rate),
                                                  *id(defender_production_uncertainty));
+
+globals:
+  - id: refill_clock_synced
+    type: bool
+    restore_value: false
+    initial_value: "false"
+
+time:
+  - platform: homeassistant
+    id: refill_clock
+    timezone: UTC
+    on_time_sync:
+      then:
+        - lambda: |-
+            id(refill_clock_synced) = id(refill_clock).utcnow().is_valid();
 
 number:
   - platform: template
@@ -217,6 +243,12 @@ binary_sensor:
 
 text_sensor:
   - platform: template
+    id: defender_refill_recovery_status
+    name: Defender Refill Recovery Status
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
     id: defender_refill_reason
     name: Defender Refill Reason
     entity_category: diagnostic
@@ -246,6 +278,14 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: defender_last_successful_refill
+    name: Defender Last Successful Refill
+    entity_category: diagnostic
+    device_class: timestamp
+    accuracy_decimals: 0
+    update_interval: never
+
   - platform: template
     id: defender_time_until_refill_overdue
     name: Defender Time Until Refill Overdue

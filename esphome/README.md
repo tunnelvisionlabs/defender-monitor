@@ -83,7 +83,9 @@ rates are part of the optional tank package.
 
 [Defender refill supervision](water-system-monitor/refill.md) also uses this
 package. Set the full volume to distinguish a normal stop from a refill that
-ended early.
+ended early. Set the start volume below the observed float variation to enable
+request and overdue monitoring. Home Assistant supplies optional UTC time for
+verified completions. Supervision also works without a client.
 
 ### Estimated TDS
 
@@ -170,8 +172,9 @@ ctest --test-dir .cache/wm-host --output-on-failure
 The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
-pressure settings, tank calibration and recovery, discharge and demand,
-conductivity and TDS, native API diagnostics, and JSON trace responses. The
+pressure settings, tank calibration and recovery, discharge and demand, refill
+deadlines, simulated power cuts and history storage, conductivity and TDS,
+native API diagnostics, and JSON trace responses. The
 [offline comparison](water-system-monitor/rate-comparison.md) plots the reported
 discharge alongside two experimental estimates. Physical wiring, actual sampling
 cadence, and Home Assistant delivery require separate checks.

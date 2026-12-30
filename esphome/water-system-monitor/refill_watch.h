@@ -34,6 +34,8 @@ class RefillWatch {
   CalibrationNumber start_grace{120, 1, 3600, 1}, interruption_grace{20, 1, 3600, 1};
 
   const WatchResult &result() const { return result_; }
+  // A historical completion cannot make either live flag known.
+  bool live() const { return supported_ && requested_.has_value(); }
 
   RefillProgress progress() const {
     if (!supported_ || !requested_) return RefillProgress::Unverified;
@@ -62,6 +64,13 @@ class RefillWatch {
     const auto at = std::max(sampled, level.observed_at_ms.value_or(0));
     const bool continuous = valid && supported_ && !gap;
     if (continuous) elapsed_ += at - last_;
+    if (!valid || gap) {
+      // The pump may have stopped while a source was missing. Resume an
+      // existing deadline as-is, but never join a pre-gap stop to a later
+      // low reading to manufacture a short interruption deadline.
+      if (requested_.value_or(false) && !due_) watch_after_gap_ = true;
+      if (run.outcome == RefillOutcome::Interrupted) interrupted_at_ = run.endpoint_ms;
+    }
     supported_ = valid;
     last_ = at;
     last_pressure_ = sampled;
@@ -107,6 +116,8 @@ class RefillWatch {
           interrupted_ = true;
           arm(interruption_grace.value(), Reason::StoppedBeforeFull);
         }
+        if (watch_after_gap_ && cycle.off() && !due_)
+          arm(start_grace.value(), Reason::AwaitingStart);
       }
     }
 
@@ -144,7 +155,7 @@ class RefillWatch {
  private:
   void resolve(bool filling) {
     requested_ = filling;
-    latched_ = interrupted_ = false;
+    latched_ = interrupted_ = watch_after_gap_ = false;
     reason_ = Reason::None;
     due_.reset();
   }
@@ -153,6 +164,7 @@ class RefillWatch {
   // together. An interruption wins a tie but cannot change a latched cause.
   void arm(double seconds, Reason reason) {
     requested_ = true;
+    watch_after_gap_ = false;
     const auto deadline = elapsed_ + static_cast<uint64_t>(seconds) * 1000;
     if (latched_ || (due_ && *due_ < deadline)) return;
     due_ = deadline;
@@ -167,6 +179,7 @@ class RefillWatch {
   uint32_t attempt_ = 0, revision_ = 0, series_ = 0;
   double start_gal_ = 0;
   bool supported_ = false, awaiting_level_ = false, latched_ = false, interrupted_ = false;
+  bool watch_after_gap_ = false;
 };
 
 inline RefillWatch &refill_watch() {

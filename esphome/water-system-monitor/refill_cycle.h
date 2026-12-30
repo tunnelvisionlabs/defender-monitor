@@ -62,6 +62,11 @@ class RefillCycle {
   // A recovered shutdown uses its own frozen pressure settings.
   bool off() const { return off_; }
 
+  // History must identify the settings used at the endpoint even when a
+  // user has already edited the settings for the next attempt.
+  double attempt_full() const { return attempt_full_; }
+  double attempt_tolerance() const { return attempt_tolerance_; }
+
   void update(uint64_t now, const PressureDiagnostics &diag, const PressureLoop &pressure,
               const TankLevel &level) {
     if (!boot_ || *boot_ != diag.boot_id()) {
@@ -120,7 +125,7 @@ class RefillCycle {
       if (initial_ && !candidate_ && radar_high_pressure(diag.sample_psi()) && !lost) {
         candidate_ = true;
         settings_ = pressure.settings();
-        high_ = threshold();
+        freeze_threshold();
         // A radar report can precede this conversion within one pass.
         // Keep its own time only if pressure was already supported then.
         const bool covered = before && previous_high_ && !gap && sample_ &&
@@ -152,6 +157,12 @@ class RefillCycle {
   }
 
  private:
+  void freeze_threshold() {
+    attempt_full_ = full.value();
+    attempt_tolerance_ = tolerance.value();
+    high_ = threshold();
+  }
+
   double threshold() const {
     return full.value() > tolerance.value() ?
         std::round((full.value() - tolerance.value()) * 10) / 10 : NAN;
@@ -197,7 +208,7 @@ class RefillCycle {
       attempt_ = diag.attempt();
       initial_ = candidate_ = engaged_ = false;
       active_ = true;
-      high_ = threshold();
+      freeze_threshold();
       result_ = {State::Starting, Outcome::InProgress, std::nullopt};
     }
     if (phase == Phase::Idle) initial_ = false;
@@ -299,6 +310,7 @@ class RefillCycle {
   uint64_t engagement_ms_ = 0;
   uint32_t attempt_ = 0;
   double high_ = NAN, last_full_ = 0, last_tolerance_ = 0;
+  double attempt_full_ = 0, attempt_tolerance_ = 0;
   bool active_ = false, engaged_ = false, initial_ = true, candidate_ = false, previous_high_ = false;
   bool off_ = false;
 };

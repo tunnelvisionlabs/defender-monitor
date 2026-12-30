@@ -24,6 +24,9 @@ class TankVolume {
   enum class Setting { EmptyMm, GallonsPerInch };
 
   const TankLevel &level() const { return level_; }
+  // Accepted calibration in the number controls' units, zero if unset.
+  double empty_mm() const { return empty_.value(); }
+  double gallons_per_inch() const { return scale_.value(); }
 
   // Restore independently after both template numbers load. No distance
   // survives a reboot, even when both settings are already configured.

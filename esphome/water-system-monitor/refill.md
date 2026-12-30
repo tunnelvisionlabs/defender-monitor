@@ -90,3 +90,48 @@ At boot a partial tank above the start threshold can show idle with both flags
 unknown. Confirmed idle with two high observations can establish clear
 supervision only when there is no outstanding request. This enables
 [direct off-state demand and quiet zero](tank-rates.md).
+
+## Recovery and history
+
+**Defender Refill Recovery Status** explains how much the current evidence
+supports. A restart forgets the cycle, alarm, cause, timers, and observations.
+Calibration and grace settings restore separately.
+
+| Status               | Meaning                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| `live`               | Fresh observations support a clear baseline, a request, a fill, or an alarm.          |
+| `restored`           | A compatible past completion was found. Current supervision remains unresolved.       |
+| `invalid_record`     | Stored history was rejected. Fresh observations can still establish live supervision. |
+| `waiting_for_inputs` | There is no usable history or a previously live monitor has lost support.             |
+
+For example, take a 120 s watch that has run for 45 s. If the client
+disconnects, the original deadline still applies. If a sensor loses support, the
+monitor withholds the countdown and resumes with 75 s when supported
+observations return. An established request stays on. A latched alarm keeps its
+cause and zero countdown. If a fill was active without a deadline and returns
+off after a gap, a fresh normal watch begins. Only a newly supported premature
+stop and low return can establish interruption grace.
+
+After a power cycle, low water at confirmed idle starts a fresh 120 s watch.
+Time without power never counts toward an alarm. A full idle baseline can
+establish clear supervision without dating a refill. The monitor needs no clock
+or client connection to supervise a new cycle.
+
+### Last successful refill
+
+**Defender Last Successful Refill** dates the latest verified endpoint in UTC.
+The optional tank package accepts clock synchronization over the existing Home
+Assistant API. An undated completion clears any older timestamp. Synchronization
+later in the same boot can date it once from elapsed uptime. A reboot loses that
+timing evidence. The stored timestamp has whole-second resolution. ESPHome's
+numeric sensor uses a 32-bit float, so current dates shown in Home Assistant can
+differ by up to 64 seconds.
+
+The monitor queues only the newest completion after both pressure captures
+finish. One 28-byte record holds a format version, tank geometry, the full
+settings used for the decision, UTC seconds or an unknown-time marker, and a
+checksum. Incompatible calibration, an incomplete record, or an impossible date
+prevents restoration. This record cannot establish present water level or clear
+an alarm. The ordinary buffered preference write can be lost on a power cut,
+leaving the previous timestamp or no history. Idle baselines, requests,
+countdowns, retries, and alarms cause no history writes.
