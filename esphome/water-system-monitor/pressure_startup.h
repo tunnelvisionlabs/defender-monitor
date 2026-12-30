@@ -80,6 +80,15 @@ class PressureStartup {
     return Event::None;
   }
 
+  // After record(), count the witnessed low return of a corroborated
+  // fill as the first possible residual dwell sample. A missed start
+  // has no trace to summarize, and this creates no capture or attempt.
+  void allow_recovered_retry(float psi, uint32_t now) {
+    if (active_ || retry_enabled_ || !have_previous_ || previous_ != now) return;
+    retry_enabled_ = true;
+    residual_.observe(psi <= kRetryLowPsi, now);
+  }
+
   bool active() const { return active_; }
   // A fresh low dwell has armed at least one start rule since boot or
   // the end of the last capture. Invalid input clears both rules.

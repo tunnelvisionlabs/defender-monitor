@@ -79,7 +79,9 @@ class RefillCycle {
   double attempt_full() const { return attempt_full_; }
   double attempt_tolerance() const { return attempt_tolerance_; }
 
-  void update(uint64_t now, const PressureDiagnostics &diag, const PressureLoop &pressure,
+  // May enable residual retry detection on the sampler after a recovered
+  // fill reaches idle. Supply the loop that produced these diagnostics.
+  void update(uint64_t now, const PressureDiagnostics &diag, PressureLoop &pressure,
               const TankLevel &level) {
     if (!boot_ || *boot_ != diag.boot_id()) {
       boot_ = diag.boot_id();
@@ -224,7 +226,7 @@ class RefillCycle {
     active_ = engaged_ = result_.sustained = false;
   }
 
-  void on_pressure(const PressureDiagnostics &diag, const PressureLoop &pressure,
+  void on_pressure(const PressureDiagnostics &diag, PressureLoop &pressure,
                    const TankLevel &level, bool simultaneous) {
     const auto at = diag.last_sample_ms();
     const auto phase = diag.phase();
@@ -294,6 +296,10 @@ class RefillCycle {
           result_.state = State::Unknown;
       }
     }
+    // The surge alone may precede a flush. Wait for the terminal low
+    // before enabling the normal residual-pressure dwell for a retry.
+    if (result_.recovered && result_.endpoint_ms && result_.state == State::Idle && !off_)
+      pressure.allow_recovered_retry();
     off_ = result_.recovered ? result_.state == State::Idle : diag.rate_phase() == RatePhase::Off;
     if (result_.outcome == Outcome::Interrupted && result_.state != State::Unknown)
       result_.state = State::Fault;

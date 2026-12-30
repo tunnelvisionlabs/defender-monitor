@@ -80,6 +80,10 @@ class PressureLoop {
   const PressureShutdown &shutdown() const { return shutdown_; }
   const PressureFlush &flush() const { return flush_; }
   const StartupRecognition &recognition() const { return recognition_; }
+  // Call on the sampler loop only when the combined refill detector
+  // witnesses the return to idle after filling without a startup trace.
+  void allow_recovered_retry() { startup_.allow_recovered_retry(latest_psi_, sampled_at_); }
+
   // Edit on the sampler loop. Each new rise freezes its own settings.
   PressureSettings &settings() { return settings_; }
   const PressureSettings &settings() const { return settings_; }

@@ -18,6 +18,10 @@ attempt that never reaches 5 psi will not trigger a capture.
   15 psi arm a new capture on the next reading at or above 20 psi. For example,
   a steady 7 psi can arm this rule. The normal rule stays active and can start
   the capture earlier at 5 psi if the line settles to 3 psi or below for 2 s.
+  With tank supervision, a
+  [fill recognized after boot](refill.md#power-restored-during-a-fill) can also
+  enable the residual rule. Its observed return to idle starts the dwell.
+  Neither the missed start nor a flush rebound adds a startup count.
 - The controller backs off progressively. There is no retry timeout or scheduled
   burst. Each qualifying recovery opens a fresh capture, and pressure staying
   low produces no further bursts. A latched pressure fault needs independent
@@ -27,7 +31,7 @@ attempt that never reaches 5 psi will not trigger a capture.
   readings are required before either rule can fire again.
 - A capture continues through pressure loss. Further rises within the 15 s
   window belong to the same trace. Both low timers start fresh after each
-  capture. Only the normal rule is available after boot.
+  capture. Only the normal rule is available at boot.
 - During capture, the existing Pressure entity publishes once per 100 ms slot
   with a valid sample. Zero, fault, and recovery transitions can publish
   immediately. Afterward the usual 1 psi change or 60 s refresh applies, with

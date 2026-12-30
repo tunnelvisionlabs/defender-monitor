@@ -24,6 +24,7 @@ static void rising(CycleFake &f) {
 static void the_first_witnessed_start_is_independent_of_a_recovered_fill() {
   for (int path : {0, 1, 2, 3}) {
     CycleFake f;
+    if (path == 2) f.pressure.settings().idle = 10;
     rising(f);
     f.hold(18, 1000);  // Leaving radar averaging mode cannot by itself end a fill.
     assert(f.result().state == OperatingState::Running);
@@ -35,18 +36,20 @@ static void the_first_witnessed_start_is_independent_of_a_recovered_fill() {
     assert(f.result().endpoint_ms == stop);
     if (path == 2) {
       assert(f.result().state == OperatingState::WaitingForFlush);
-      f.hold(25, 9950);
+      // Below the 15 psi retry limit, but still in the recovered flush pause.
+      f.hold(14, 9950);
       f.sample(38, 50, 95);
       f.hold(38, 950);
       assert(f.result().state == OperatingState::WaitingForFlush);
       f.sample(53);
-      assert(f.result().state == OperatingState::Flushing);
+      assert(f.result().state == OperatingState::Flushing && f.diag.attempt() == 0);
     }
     f.sample(10);
     assert(f.result().state == (full ? OperatingState::Idle : OperatingState::Fault));
     assert(f.result().outcome == (full ? RefillOutcome::Completed : RefillOutcome::Interrupted));
     assert(f.result().endpoint_ms == stop && !f.pressure.shutdown().trace().number);
-    f.idle();
+    if (path == 2) f.hold(7, 2000);
+    else f.idle();
     f.start();
     assert(f.diag.attempt() == 1 && !f.result().recovered && !f.result().endpoint_ms);
     f.engage();
@@ -56,6 +59,48 @@ static void the_first_witnessed_start_is_independent_of_a_recovered_fill() {
     f.sample(60, 50, 65);
     assert(f.result().outcome == RefillOutcome::Interrupted);
   }
+}
+
+static void residual_retry_needs_a_witnessed_end_and_continuous_low_dwell() {
+  CycleFake boot;
+  boot.hold(7, 10000);
+  boot.start();
+  assert(boot.diag.attempt() == 0);
+
+  enum Case { Exact, Short, Gap };
+  for (auto test : {Exact, Short, Gap}) {
+    CycleFake f;
+    rising(f);
+    f.sample(7);  // Direct return to low without a shutdown surge.
+    f.hold(7, test == Short ? 1950 : 2000);
+    assert(f.diag.attempt() == 0);
+    f.sample(20, test == Gap ? 151 : 50);
+    assert(f.diag.attempt() == (test == Exact ? 1u : 0u));
+  }
+}
+
+static void the_first_retry_keeps_interruption_grace_until_recovery() {
+  CycleFake f;
+  rising(f);
+  f.hold(38, 5950);
+  f.sample(60, 50, 76);
+  f.sample(7);
+  const auto &watch = f.watch.result();
+  assert(f.result().outcome == RefillOutcome::Interrupted && watch.remaining_s == 20);
+  f.hold(7, 9950);
+  f.start();
+  assert(f.diag.attempt() == 1 && f.result().state == OperatingState::Starting);
+  assert(!f.result().recovered && !f.result().endpoint_ms && watch.remaining_s == 10);
+  f.engage();
+  f.hold(40, 4950);
+  assert(watch.overdue == false && watch.remaining_s == 1);
+  f.sample(40);
+  assert(watch.overdue == true && watch.reason == RefillReason::StoppedBeforeFull);
+  f.hold(40, 4950);
+  assert(watch.overdue == true);
+  f.sample(40);  // 15 seconds from the witnessed rise.
+  assert(f.result().sustained && watch.requested == true && watch.overdue == false);
+  assert(watch.reason == RefillReason::None && std::isnan(watch.remaining_s));
 }
 
 static void a_first_level_just_before_the_next_conversion_keeps_its_time() {
@@ -143,6 +188,8 @@ static void a_short_boot_fill_and_invalid_edits_cannot_manufacture_success() {
 
 int main() {
   the_first_witnessed_start_is_independent_of_a_recovered_fill();
+  residual_retry_needs_a_witnessed_end_and_continuous_low_dwell();
+  the_first_retry_keeps_interruption_grace_until_recovery();
   a_first_level_just_before_the_next_conversion_keeps_its_time();
   only_continuous_pressurized_filling_supports_recovery();
   gaps_cannot_create_a_stop_and_a_full_baseline_has_no_endpoint();
