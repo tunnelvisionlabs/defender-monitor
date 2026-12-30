@@ -8,8 +8,8 @@ Modbus register 1, which supplies only the filtered distance in millimetres. It
 accepts distances from 0.15 to 40 m.
 
 The reporting logic compares distances in millimetres and publishes metres.
-[Raw distance remains diagnostic only](radar-fallback.md). Tank geometry, volume
-calculations, and display unit conversions belong downstream.
+[Raw distance remains diagnostic only](radar-fallback.md). The optional
+[tank calculation](../README.md#tank-volume) uses the unrounded local report.
 
 ## Availability
 
@@ -183,8 +183,8 @@ over the last 3 s in mm/s**. At 33 s both estimates still suggest refill.
 With 2 s ripple added to that reversal, neither method settled within the same
 tolerance by 90 s. Trimming can also hide a genuine one-frame excursion.
 Physical ripple, filter lag, and Home Assistant delivery timing remain
-unmeasured. These slopes evaluate the estimator only. Tank calibration and
-demand estimation stay downstream.
+unmeasured. These slopes evaluate the estimator only. Tank calibration does not
+affect the distance or its publication schedule.
 
 The example ESP32 build allocates 1,096 bytes for the reporting gate, up from
 1,088. Tracking the sum, count, two extremes, and previous mean takes constant

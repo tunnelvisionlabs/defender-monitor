@@ -1,4 +1,12 @@
 # Include this package from a private node file. See esphome/README.md.
+substitutions:
+  enable_tank_volume: "true"
+
+packages:
+  tank: !include
+    file: water-system-monitor/tank.yaml
+    condition: ${enable_tank_volume}
+
 esphome:
   includes:
     - water-system-monitor/ld8001h_reader.h
@@ -364,11 +372,10 @@ interval:
   - interval: 20ms
     then:
       - lambda: |-
-          static water_monitor::RadarReportGate distance_gate;
           static bench::Ld8001hReader reader([](const bench::RadarObservation &frame,
                                                uint32_t at, bool after_gap) {
             water_monitor::radar_frame_rate().frame(frame.filtered_metres);
-            distance_gate.sample(frame.filtered_metres, at, after_gap);
+            water_monitor::radar_report_gate().sample(frame.filtered_metres, at, after_gap);
             water_monitor::radar_trace().frame(frame, at);
           });
           static water_monitor::NumericReportGate raw_gate(60000);
@@ -390,7 +397,7 @@ interval:
           bench::RadarObservation observation;
           if (reader.take_observation(now, observation)) {
             const auto psi = water_monitor::pressure_loop().latest_psi(now);
-            const auto report = distance_gate.report(psi, now);
+            const auto report = water_monitor::radar_report_gate().report(psi, now);
             water_monitor::radar_trace().check(now, psi, report);
             if (report) id(radar_distance).publish_state(*report);
             if (raw_gate.should_publish(observation.raw_metres, now)) {

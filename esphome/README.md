@@ -37,7 +37,51 @@ divider to be present. Both analog channels use single-ended measurements.
   isolated extremes when enough frames arrive. Otherwise, a falling water level
   reports at the next check. Only small apparent refills are held. See the
   [distance rules, frame rate, and paired trace actions](water-system-monitor/radar-reporting.md).
-  Gallons, TDS, and other derived entities are outside the package.
+
+## Local calculations
+
+The monitor calculates from its own sensor reports, including during a Wi-Fi or
+Home Assistant disconnect. Edit the numbers under the device's configuration in
+Home Assistant. Accepted changes take effect locally without reflashing. ESPHome
+batches preference writes. Allow the normal flash write interval (1 minute by
+default) before removing power. Invalid edits leave the last accepted settings
+in place. A missing or invalid saved value restores its default. After reboot,
+measurements wait for fresh sensor reports.
+
+### Tank volume
+
+For a vertical tank with constant cross-sectional area, enter both settings in
+the [tank package](water-system-monitor/tank.yaml). Both start at zero.
+
+| Setting              | Value                                                                     |
+| -------------------- | ------------------------------------------------------------------------- |
+| Tank Empty Distance  | Radar distance at usable empty, 150–40,000 mm in whole millimetres        |
+| Tank Volume per Inch | US gallons per inch of level change, 0.0001–100 gal/in in steps of 0.0001 |
+
+To find the scale, divide a known change in US gallons by the corresponding
+level change in inches. Zero explicitly unsets either setting. Until both are
+configured and Radar Distance is supported, both volumes remain unknown.
+
+**Tank Volume Relative to Empty** is the signed diagnostic. Subtract the
+unrounded radar distance in millimetres from Tank Empty Distance, divide by
+25.4, and multiply by Tank Volume per Inch. **Available Water** floors negative
+results at zero and has no upper cap. For example, with 1,000 mm and 2 gal/in,
+distances of 974.6, 1,000, and 1,025.4 mm give signed volumes of +2, 0, and −2
+gal and available volumes of 2, 0, and 0 gal.
+
+The calculation uses each supported filtered distance once, before client
+rounding. An unchanged level remains usable until the radar reports loss.
+Changing either setting recalculates both outputs from the supported distance at
+its original observation time. An edit or recovery establishes a new baseline.
+Neither it nor an unchanged refresh counts as movement.
+
+To omit the tank entities at build time while keeping the original sensors, set
+this substitution in the node entry file.
+
+```yaml
+substitutions:
+  enable_tank_volume: "false"
+```
 
 ## Private configuration
 
@@ -85,6 +129,7 @@ root in the same Python environment.
 
 ```powershell
 python tests/esphome/check_build.py
+python tests/esphome/check_build.py --base-only
 $components = '.cache/wm/.esphome/build/example-water/managed_components'
 cmake -S tests/esphome -B .cache/wm-host -G Ninja `
   "-DARDUINOJSON_INCLUDE_DIR=$components/bblanchon__arduinojson/src"
@@ -95,9 +140,9 @@ ctest --test-dir .cache/wm-host --output-on-failure
 The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
-pressure settings, native API diagnostics, and JSON trace responses. Physical
-wiring, actual sampling cadence, and Home Assistant delivery require separate
-checks.
+pressure settings, tank calibration and recovery, native API diagnostics, and
+JSON trace responses. Physical wiring, actual sampling cadence, and Home
+Assistant delivery require separate checks.
 
 To validate and compile a private node deliberately, substitute the path to its
 entry file in the following example. These commands leave the device alone.

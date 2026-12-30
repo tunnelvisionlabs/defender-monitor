@@ -133,6 +133,7 @@ class RadarReportGate {
   // ms. Return metres, NaN on loss, or nothing to hold the previous report.
   // Silence retains the last report until the reader's 3 s stale deadline.
   std::optional<float> report(float psi, uint32_t now) {
+    starts_series_ = false;
     const bool fresh = fresh_, received = received_, restart = restart_;
     fresh_ = received_ = restart_ = false;
     const bool stale = !have_frame_ || now - last_frame_at_ >= 3000;
@@ -164,7 +165,10 @@ class RadarReportGate {
     }
     // The reader can repeat a cached observation before its 3 s timeout.
     // Never turn a pressure change alone into a fresh distance measurement.
-    if (fresh && (!available || restart)) return publish(mm, now);
+    if (fresh && (!available || restart)) {
+      starts_series_ = true;
+      return publish(mm, now);
+    }
     if (averaging_) {
       if (now - fill_start_ < kFillMs) return std::nullopt;
       const float current = fresh && fill_count_ ? fill_mean_mm() : NAN;
@@ -198,6 +202,10 @@ class RadarReportGate {
     }
     return std::nullopt;
   }
+
+  // Read synchronously with the report. A stale gap may end before a check
+  // can publish loss, even when the supported distance returns unchanged.
+  bool starts_series() const { return starts_series_; }
 
  private:
   float fill_mean_mm() const {
@@ -255,6 +263,12 @@ class RadarReportGate {
   bool received_ = false, have_frame_ = false, restart_ = false, latest_valid_ = false;
   float reported_distance_mm_ = NAN;
   bool reported_ = false, fresh_ = false, averaging_ = false;
+  bool starts_series_ = false;
 };
+
+inline RadarReportGate &radar_report_gate() {
+  static RadarReportGate gate;
+  return gate;
+}
 
 }  // namespace water_monitor

@@ -1,5 +1,6 @@
 """Compile the example with throwaway credentials and check the resolved components."""
 
+import argparse
 import base64
 import json
 import os
@@ -35,6 +36,11 @@ def component_versions(build):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-only", action="store_true",
+                        help="Compile the original sensors without optional calculations")
+    args = parser.parse_args()
+    substitutions = ["-s", "enable_tank_volume", "false"] if args.base_only else []
     # ESPHome looks for secrets beside the package before checking the node.
     if (SOURCE / "secrets.yaml").exists():
         sys.exit("Keep secrets.yaml with the private node under local/, outside esphome/.")
@@ -50,7 +56,7 @@ def main():
         }
         (node.parent / "secrets.yaml").write_text(yaml.safe_dump(credentials), encoding="utf-8")
         subprocess.run(
-            [sys.executable, "-m", "esphome", "compile", str(node)],
+            [sys.executable, "-m", "esphome", *substitutions, "compile", str(node)],
             cwd=ROOT,
             env={**os.environ, "ESPHOME_DATA_DIR": str(data)},
             check=True,

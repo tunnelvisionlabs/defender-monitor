@@ -1,4 +1,5 @@
 #include "pressure_settings.h"
+#include "template_number_fake.h"
 
 #ifdef NDEBUG
 #undef NDEBUG
@@ -9,22 +10,10 @@
 
 using water_monitor::PressureSettings;
 
-// Model the template number boundary, including the preference write that
-// follows set_action. Merely publishing a correction cannot prevent that write.
-struct Number {
-  float saved;
-  float state = saved;
-  bool restore_value = true;
-
-  void set_restore_value(bool enabled) { restore_value = enabled; }
-  void publish_state(float value) { state = value; }
+struct Number : TemplateNumberFake {
+  using TemplateNumberFake::TemplateNumberFake;
   void control(PressureSettings &settings, float PressureSettings::*field, float value) {
-    settings.edit(*this, field, value);
-    if (restore_value) saved = value;
-  }
-  void setup() {
-    restore_value = true;
-    publish_state(saved);
+    request(value, [&](float x) { settings.edit(*this, field, x); });
   }
 };
 

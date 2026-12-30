@@ -11,7 +11,7 @@ endif()
 foreach(suite IN ITEMS ld8001h_reader pressure_startup pressure_recognition pressure_settings
                        pressure_shutdown pressure_flush pressure_diagnostics pressure_trace_response
                        radar_availability radar_averaging radar_fallback radar_reporting radar_trace
-                       reporting_gate)
+                       reporting_gate tank_radar tank_volume)
     add_executable(${suite}_tests ${suite}_tests.cpp)
     target_compile_features(${suite}_tests PRIVATE cxx_std_17)
     target_include_directories(${suite}_tests PRIVATE ../../esphome/water-system-monitor)

@@ -1,0 +1,77 @@
+# Optional local calibration for one vertical, constant-area tank.
+esphome:
+  includes:
+    - calibration_number.h
+    - tank_volume.h
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            auto &tank = water_monitor::tank_volume();
+            tank.restore(*id(tank_empty_distance), *id(tank_volume_per_inch));
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+
+number:
+  - platform: template
+    id: tank_empty_distance
+    name: Tank Empty Distance
+    entity_category: config
+    mode: box
+    unit_of_measurement: mm
+    min_value: 0
+    max_value: 40000
+    step: 1
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          auto &tank = water_monitor::tank_volume();
+          if (tank.edit(*id(tank_empty_distance), water_monitor::TankVolume::Setting::EmptyMm, x)) {
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+          }
+
+  - platform: template
+    id: tank_volume_per_inch
+    name: Tank Volume per Inch
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/in
+    min_value: 0
+    max_value: 100
+    step: 0.0001
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          auto &tank = water_monitor::tank_volume();
+          if (tank.edit(*id(tank_volume_per_inch), water_monitor::TankVolume::Setting::GallonsPerInch, x)) {
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+          }
+
+sensor:
+  - id: !extend radar_distance
+    on_value:
+      then:
+        - lambda: |-
+            auto &tank = water_monitor::tank_volume();
+            tank.observe(x, esphome::millis_64(), water_monitor::radar_report_gate().starts_series());
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+
+  - platform: template
+    id: available_water
+    name: Available Water
+    unit_of_measurement: gal
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: tank_volume_relative_to_empty
+    name: Tank Volume Relative to Empty
+    entity_category: diagnostic
+    unit_of_measurement: gal
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
