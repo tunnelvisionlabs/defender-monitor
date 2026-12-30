@@ -224,10 +224,13 @@ foreach(scenario IN LISTS wifi_scenarios)
     add_test(NAME "wifi.${scenario}" COMMAND wifi_tests "${scenario}")
 endforeach()
 
+set(recognition_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_recognition")
 add_executable(inspection_service_tests "${inspect_component}/inspect_service.c"
+    "${recognition_component}/monitor_recognition.c"
     "${inspect_component}/inspect_http.c" "${inspect_component}/inspect_protocol.c"
     inspection_service_tests.c fakes/fake_inspection.c)
 target_include_directories(inspection_service_tests PRIVATE "${inspect_component}"
+    "${recognition_component}/include"
     "${camera_component}/include" "${settings_component}/include"
     "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_calibration/include"
     "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_ota/include" fakes)
@@ -238,6 +241,9 @@ else()
     target_compile_options(inspection_service_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(inspection_scenarios
+    observation_http_returns_unknown_without_source
+    unauthorized_observation_cannot_read_a_result
+    observation_payload_is_rejected
     upload_http_delivers_exact_body_then_reports_status
     upload_http_authentication_precedes_body_and_claim
     upload_http_wrong_session_precedes_body
@@ -290,6 +296,7 @@ else()
     target_compile_options(calibration_tests PRIVATE -Wall -Wextra -Werror)
 endif()
 set(calibration_scenarios
+    recognition_receives_only_active_matching_frame_profiles
     segment_geometry_round_trips_saves_and_selects_outlines
     segment_profile_reloads_after_boot
     invalid_segment_geometry_preserves_the_active_profile
@@ -316,6 +323,48 @@ set(calibration_scenarios
     invalid_json_shapes_and_regions_preserve_output)
 foreach(scenario IN LISTS calibration_scenarios)
     add_test(NAME "calibration.${scenario}" COMMAND calibration_tests "${scenario}")
+endforeach()
+
+add_executable(recognition_tests "${recognition_component}/monitor_recognition.c"
+    recognition_tests.c fakes/fake_recognition.c)
+target_include_directories(recognition_tests PRIVATE "${recognition_component}/include"
+    "${calibration_component}/include" "${camera_component}/include" fakes)
+set_target_properties(recognition_tests PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(recognition_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(recognition_tests PRIVATE -Wall -Wextra -Werror)
+endif()
+foreach(scenario
+    pf_entry_is_immediate_without_tds_or_leds
+    pf_accepts_both_controlled_padding_presentations
+    pf_entry_bypasses_off_recovery_delay
+    bar_tip_halos_do_not_replace_center_evidence
+    flashing_status_led_does_not_delay_generic_pf
+    dark_phase_is_unknown_with_historical_fault
+    partial_characters_never_accumulate_into_pf
+    recovery_requires_three_fresh_off_frames_over_500ms
+    uncertainty_restarts_recovery_confirmation
+    unchanged_off_renews_only_from_new_acquisitions
+    cached_or_backwards_frames_cannot_renew_or_recover
+    reads_expire_a_stopped_producer_without_renewal
+    stale_capture_cannot_confirm_a_fault
+    expiry_during_processing_cannot_create_history
+    capture_failure_does_not_clear_or_refresh_fault_history
+    missing_calibration_never_uses_cached_geometry
+    unknown_geometry_cannot_establish_pf_or_off
+    extra_strokes_in_unknown_regions_veto_false_off
+    ambiguous_bar_intensity_is_not_off_or_recovery
+    unsupported_codes_and_white_glare_remain_unknown
+    invalid_geometry_never_creates_a_reading
+    geometry_and_control_changes_restart_recovery
+    boot_change_cannot_reuse_old_fault_or_confirmation
+    long_capture_gap_restarts_off_confirmation
+    source_shapes_and_future_timestamps_are_rejected
+    allocation_failure_cannot_create_a_reading
+    fixed_workspace_and_borrowed_pixels_do_not_grow
+    json_separates_expired_state_and_historical_fault)
+    add_test(NAME "recognition.${scenario}" COMMAND recognition_tests "${scenario}")
 endforeach()
 
 set(ota_component "${CMAKE_CURRENT_LIST_DIR}/../../firmware/components/monitor_ota")

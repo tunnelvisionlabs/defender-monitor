@@ -19,6 +19,13 @@ METADATA = dict(boot_id="11" * 16, sequence=3, source_us=1000, delivered_us=1100
                 transfer_started_us=1200, width=320, height=240, format="rgb565-msb",
                 bytes=usb.IMAGE_BYTES, coordinates="native-sensor")
 PIXELS = bytes.fromhex("f80007e0001f") * (usb.IMAGE_BYTES // 6)
+PANEL_RESULT = dict(state="pressure_fault", sequence=3, source_us=1000, age_us=100,
+                    window_start_us=1000, calibration_revision=1, camera_revision=1)
+OBSERVATION = dict(protocol=1, boot_id="11"*16, validity="fresh", **PANEL_RESULT,
+                   last_confirmed=copy.deepcopy(PANEL_RESULT), pf_calibrated=True,
+                   known=[127,127,127], on=[115,113,0], uncertain=[0,0,0],
+                   processed=3, confirmed_off=0, confirmed_pf=3, degraded=0,
+                   last_process_us=100, max_process_us=200, workspace_bytes=76800)
 
 
 class SerialPeer:
@@ -56,6 +63,8 @@ class SerialPeer:
                     self.enqueue(request, usb.RESPONSE, b"{}", operation=usb.IMAGE)
                 else:
                     self.enqueue(request, usb.RESPONSE, json.dumps(self.info).encode())
+            elif request.operation == usb.OBSERVATION:
+                self.enqueue(request, usb.RESPONSE, json.dumps(self.metadata).encode())
             else:
                 if self.behavior == "not_ready":
                     self.enqueue(request, usb.RESPONSE, status=3)
@@ -84,6 +93,32 @@ class SerialPeer:
 
 
 class UsbInspectionTests(unittest.TestCase):
+    def test_observation_keeps_historical_fault_distinct_from_unknown_current_input(self):
+        value = dict(copy.deepcopy(OBSERVATION), validity="unreadable", state="unknown", sequence=4)
+        peer = SerialPeer(info=dict(INFO, recognition={"protocol":1}), metadata=value)
+        result = usb.Client(peer, usb.PROFILE, clock=peer.clock).observation()
+        self.assertEqual(result["state"], "unknown")
+        self.assertEqual(result["last_confirmed"]["state"], "pressure_fault")
+        self.assertEqual([p.operation for p in peer.requests], [usb.INFO, usb.OBSERVATION])
+
+    def test_observation_rejects_mismatched_freshness_provenance_and_masks(self):
+        mutations = [dict(boot_id="22"*16), dict(validity="fresh",state="unknown"),
+                     dict(validity="stale"), dict(age_us=1000001), dict(age_us=True),
+                     dict(sequence=0), dict(window_start_us=1001), dict(calibration_revision=0),
+                     dict(camera_revision=0), dict(on=[128,0,0]), dict(known=[True,0,0]),
+                     dict(last_confirmed={}), dict(workspace_bytes=-1)]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                peer = SerialPeer(info=dict(INFO,recognition={"protocol":1}),metadata=dict(copy.deepcopy(OBSERVATION),**mutation))
+                with self.assertRaises(usb.InspectionError):
+                    usb.Client(peer,usb.PROFILE,clock=peer.clock).observation()
+
+    def test_old_firmware_cannot_be_mistaken_for_a_recognition_source(self):
+        peer = SerialPeer()
+        with self.assertRaisesRegex(usb.InspectionError,"does not support"):
+            usb.Client(peer,usb.PROFILE,clock=peer.clock).observation()
+        self.assertEqual([p.operation for p in peer.requests],[usb.INFO])
+
     def test_camera_control_generation_mismatch_never_returns_an_image(self):
         info = copy.deepcopy(INFO)
         info["capture"]["controls_revision"] = 2

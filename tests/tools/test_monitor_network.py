@@ -17,15 +17,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import monitor_network as network
 import monitor_usb as usb
 import setup_monitor as setup
-from test_monitor_usb import INFO, METADATA, PIXELS
+from test_monitor_usb import INFO, METADATA, PIXELS, OBSERVATION
 
 
 class Peer:
     """External TLS/HTTP device peer; production connection/client remain real."""
-    def __init__(self, device, owner, behavior="normal", calibration=None, ota=None):
+    def __init__(self, device, owner, behavior="normal", calibration=None, ota=None, observation=None):
         self.device, self.owner, self.behavior = device, owner, behavior
         self.calibration = calibration
         self.ota = ota
+        self.observation = observation
         self.requests = []
         self.temporary = tempfile.TemporaryDirectory()
         root = Path(self.temporary.name)
@@ -56,6 +57,7 @@ class Peer:
                 self.assert_request(packet)
                 if packet.operation == usb.INFO:
                     info = dict(copy.deepcopy(INFO), logical_id=owner["logical_id"])
+                    if peer.observation is not None: info["recognition"] = {"protocol":1}
                     if peer.calibration is not None:
                         info["calibration"] = dict(state="uncalibrated", revision=0)
                         if hasattr(peer.calibration, "inspect_info"):
@@ -67,6 +69,9 @@ class Peer:
                     if peer.behavior == "wrong_identity": info["logical_id"] = "22" * 16
                     if peer.behavior == "wrong_profile": info["contract"]["hardware_profile"] = "fictional-other-profile"
                     body = usb.encode(usb.Packet(usb.RESPONSE, usb.INFO, 0, packet.request_id, json.dumps(info).encode()))
+                elif packet.operation == usb.OBSERVATION and peer.observation is not None:
+                    body = usb.encode(usb.Packet(usb.RESPONSE, packet.operation, 0, packet.request_id,
+                                                json.dumps(peer.observation).encode()))
                 elif usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED and peer.calibration is not None:
                     reply = peer.calibration.handle(packet.operation, packet.payload)
                     if reply is None:
@@ -196,6 +201,20 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(metadata["coordinates"], "native-sensor")
         self.assertGreater(metadata["request_elapsed_us"], 0)
         self.assertEqual(peer.requests, [usb.INFO, usb.IMAGE])
+
+    def test_panel_observation_traverses_real_authenticated_tls_without_image_transfer(self):
+        peer = Peer(self.device, self.owner, observation=copy.deepcopy(OBSERVATION))
+        self.addCleanup(peer.close)
+        value = self.client(peer).observation()
+        self.assertEqual(value["state"], "pressure_fault")
+        self.assertEqual(value["last_confirmed"]["state"], "pressure_fault")
+        self.assertEqual(peer.requests, [usb.INFO, usb.OBSERVATION])
+
+    def test_trailing_observation_bytes_are_not_accepted(self):
+        peer = Peer(self.device, self.owner, behavior="trailing", observation=copy.deepcopy(OBSERVATION))
+        self.addCleanup(peer.close)
+        with self.assertRaises(usb.InspectionError):
+            self.client(peer).observation()
 
     def test_owner_token_rejection_is_clear(self):
         with self.assertRaisesRegex(usb.InspectionError, "access rejected"):

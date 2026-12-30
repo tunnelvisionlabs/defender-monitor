@@ -17,7 +17,9 @@ defines compilation and host execution separately. None establishes physical
 capture, image quality, or recognition accuracy. Shared inspection tests cover
 snapshot ownership and authorization, while controlled real TLS peers exercise
 client verification and interruptions. Opt-in hardware scripts record physical
-evidence separately. There is no recognition corpus or benchmark yet.
+evidence separately. [Recognition](panel-recognition.md) has independently
+labeled fictional image/sequence coverage; no public real-panel corpus or
+accuracy benchmark exists.
 
 Documentation-only work needs review and applicable formatting/link checks,
 without tests that assert prose or placeholder file existence. Add test

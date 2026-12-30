@@ -1,4 +1,5 @@
 #include "inspect_service.h"
+#include "monitor_recognition.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -86,8 +87,9 @@ void inspect_service_publish(const monitor_camera_frame_t *frame)
 void inspect_service_respond(uint8_t operation, uint32_t id, inspect_sink_t sink,
                              void *context, uint8_t scratch[INSPECT_PAYLOAD_MAX])
 {
-    if (operation == INSPECT_INFO) {
-        const size_t length = inspect_device_info((char *)scratch, INSPECT_PAYLOAD_MAX);
+    if (operation == INSPECT_INFO || operation == INSPECT_OBSERVATION) {
+        const size_t length = operation == INSPECT_INFO ? inspect_device_info((char *)scratch, INSPECT_PAYLOAD_MAX) :
+                              monitor_recognition_json((char *)scratch, INSPECT_PAYLOAD_MAX);
         sink(context, INSPECT_RESPONSE, operation, length == 0 ? INSPECT_NOT_READY : INSPECT_OK, id, scratch, length);
         return;
     }

@@ -17,6 +17,16 @@ does not execute the native LCD/SPI wrapper or real task/interrupt scheduling;
 those require target compilation and physical acceptance. See
 [preview and optics](../docs/preview-and-optics.md).
 
+The recognition suite executes the production segment decoder and observation
+lifecycle with independently labeled fictional RGB565 images. SDK clock, heap,
+and critical sections are external boundaries. PF/OFF sequences cover fault
+entry, dark phases, uncertainty, recovery confirmation, unchanged fresh scenes,
+stale/replayed input, unknown geometry, and resource failure. No frames or
+private calibration are retained in the tests. These checks do not validate real
+PF appearance; the explicitly selected read-only
+`tests/hardware/panel_recognition.py` trial records actual panel evidence
+separately. See [recognition](../docs/panel-recognition.md).
+
 First configure/build firmware with the pinned SDK so its lockfile resolves the
 managed headers. Then use CMake and a host C11 compiler (GCC or Clang):
 

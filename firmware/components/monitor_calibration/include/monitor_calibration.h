@@ -39,6 +39,14 @@ void monitor_calibration_step(void);
 /* Same owner after acquisition. NULL does not renew confirmation or freshness. */
 void monitor_calibration_observe(const monitor_camera_frame_t *frame);
 
+/* Camera owner, after observe(), while holding that source lease. Copies the
+ * validated active profile/revision only when boot and camera generation match
+ * fresh pixels and no camera/profile mutation is pending. No I/O, allocation,
+ * retained pointers, or partial output on false. Does not certify optical fit. */
+bool monitor_calibration_for_frame(const monitor_camera_frame_t *frame,
+                                    monitor_calibration_profile_t *profile,
+                                    uint32_t *revision);
+
 /* Task-context synchronous command, with one bounded pending operation shared
  * by USB/HTTPS. Input/output are borrowed only for this call; output is JSON.
  * Writes require expected_boot_id and expected_revision; SAVE also requires

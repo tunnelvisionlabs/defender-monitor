@@ -5,6 +5,10 @@ controls, acquisition progress, and preview progress without Wi-Fi. It can also
 request one complete native camera image. It does not flash, reset, calibrate,
 configure connections, or create a persistent identity.
 
+The read-only `observation` command returns current PF/OFF validity and
+separately historical results. See [recognition](panel-recognition.md) for
+freshness, calibration requirements, and the independently labeled trial.
+
 The same tool and response validation also support
 [authenticated HTTPS](wifi-inspection.md). Both transports share one fixed
 snapshot; conflicting image requests receive busy. Offline USB setup remains
@@ -23,11 +27,12 @@ From the repository root, substitute the explicitly selected device port:
 python -m pip install -r tools/requirements.txt
 $profile = "xiao-esp32s3-sense-ov3660-round-display"
 python tools/monitor_usb.py --port PORT --profile $profile inspect
+python tools/monitor_usb.py --port PORT --profile $profile observation
 python tools/monitor_usb.py --port PORT --profile $profile image --output local/captures/panel.png
 ```
 
 From an extracted bundle, use `python monitor_usb.py` instead. Add `--bundle`
-before `inspect` or `image` to require its exact running ELF identity:
+before the command to require its exact running ELF identity:
 
 ```powershell
 python monitor_usb.py --port PORT --profile $profile --bundle . inspect
@@ -100,6 +105,11 @@ queue and validation used by authenticated HTTPS. Mutating requests are complete
 JSON payloads bound to the current boot/revision; no partial profile can apply.
 See the [calibration contract](calibration.md) for bounds and uncertain
 outcomes.
+
+Operation 20 has no payload and returns the bounded recognition observation
+snapshot without acquiring an image, renewing source age, or mutating settings.
+It remains available during OTA startup confirmation. INFO advertises
+recognition protocol 1; older firmware does not support this command.
 
 Each packet is COBS-encoded and terminated by zero. Decoded fields are:
 

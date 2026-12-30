@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "monitor_camera.h"
 #include "monitor_calibration.h"
+#include "monitor_recognition.h"
 #include "cJSON.h"
 #include "monitor_build.h"
 #include "monitor_inspect.h"
@@ -28,6 +29,7 @@
 
 static const char *TAG = "monitor";
 static TaskHandle_t s_preview_task;
+static monitor_calibration_profile_t s_recognition_profile;
 
 static void *json_allocate(size_t size)
 {
@@ -126,6 +128,7 @@ void app_main(void)
              MONITOR_CAMERA_WIDTH, MONITOR_CAMERA_HEIGHT, MONITOR_CAMERA_MAX_AGE_US);
     monitor_settings_init();
     monitor_calibration_init();
+    monitor_recognition_init(status.boot_id);
     const esp_err_t ota_error = monitor_ota_init();
     if (ota_error != ESP_OK) ESP_LOGE(TAG, "OTA unavailable; local monitoring continues");
     monitor_preview_set_network("WIFI FAILED", "NOT STARTED");
@@ -151,6 +154,9 @@ void app_main(void)
         const esp_err_t error = init_error == ESP_OK ? monitor_camera_acquire(&frame) : init_error;
         if (error == ESP_OK) {
             monitor_calibration_observe(&frame);
+            uint32_t revision = 0;
+            const bool calibrated = monitor_calibration_for_frame(&frame, &s_recognition_profile, &revision);
+            monitor_recognition_observe(&frame, calibrated ? &s_recognition_profile : NULL, revision);
             if (preview_enabled) {
                 const esp_err_t submit_error = monitor_preview_submit(&frame);
                 if (submit_error != ESP_OK) {
@@ -168,6 +174,7 @@ void app_main(void)
             }
         } else {
             monitor_calibration_observe(NULL);
+            monitor_recognition_observe(NULL, NULL, 0);
             monitor_inspect_publish(NULL);
             if (preview_enabled) monitor_preview_capture_failed(error);
             if (init_error == ESP_OK) {

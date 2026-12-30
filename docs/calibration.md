@@ -148,13 +148,18 @@ fractional, or out-of-bounds polygons are rejected before camera application.
 The renderer uses these same saved points and the same crop/X reflection as the
 image; no axis-aligned substitute is drawn around a marked bar.
 
-Mark visible bars from inspected images and check other characters before
-claiming unobserved bars are calibrated. `null` means unknown position, not
-evidence that a segment is off. No automatic seven-segment layout or recognized
-character is inferred. Old rectangular profiles remain valid. Canonical readback
-omits `digit_segments` when all entries are unknown. The template has empty
-segment slots, and formatted private files may be up to 8192 bytes; the client
-compacts them into the separately bounded device request.
+The [recognizer](panel-recognition.md) requires all seven positions for each
+nonblank character, including the bars that must be verified unlit. A partial
+alignment profile alone cannot establish OFF or PF. Mark visible bars from
+inspected images. Review dark positions against visible bar outlines or the
+adjacent font geometry; inferred positions remain provisional until exercised
+with characters that light them. Marking all positions is not evidence that PF
+has been physically tested. `null` means unknown position, not evidence that a
+segment is off. No automatic seven-segment layout or recognized character is
+inferred. Old rectangular profiles remain valid. Canonical readback omits
+`digit_segments` when all entries are unknown. The template has empty segment
+slots, and formatted private files may be up to 8192 bytes; the client compacts
+them into the separately bounded device request.
 
 ## Runtime and failure behavior
 

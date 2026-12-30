@@ -8,7 +8,10 @@ Defender control panel
         v
 monitor_camera -> monitor_preview -> Round Display
         |
-        +-------> monitor_inspect -> USB / authenticated HTTPS
+        +-------> monitor_recognition -> owned observations
+        |                                  |
+        +-------> monitor_inspect <---------+
+                         | USB / authenticated HTTPS
                          ^
                   Windows inspection
                   and calibration tools
@@ -22,8 +25,8 @@ display task owns native LCD operations and its DMA canvas. `monitor_inspect`
 shares device metadata and one bounded requested image copy across USB and
 authenticated HTTPS, without retaining the camera lease. `monitor_calibration`
 validates profiles, queues camera-owner changes, selects local alignment views,
-and persists the complete profile independently of network settings.
-Interpretation and reporting remain unimplemented. See
+and persists the complete profile independently of network settings. PF/OFF
+interpretation is implemented; MQTT reporting remains unimplemented. See
 [capture behavior](camera-capture.md) and [preview](preview-and-optics.md).
 
 The [local USB protocol](usb-inspection.md) is the first shared device
@@ -35,7 +38,9 @@ bounded retries. USB/display consume its redacted status. Native HTTPS uses
 saved access and certificate trust; the Windows client verifies TLS and logical
 identity independently of routing. The authenticated connection also carries
 bounded [calibration commands](calibration.md), shared with trusted USB service.
-No MQTT publisher or recognition component exists.
+[Recognition](panel-recognition.md) consumes matching validated calibration and
+borrowed real frames, and exposes transport-independent observations through
+explicit inspection. No MQTT publisher exists.
 
 The [browser editor](calibration-editor.md) runs on a loopback Windows helper.
 It retains paired credentials in Python and reuses the existing inspection and
@@ -51,6 +56,7 @@ guards. Static snapshots retain their original freshness metadata.
 | `monitor_preview`     | Independent LCD rendering, source freshness, and alignment views         |
 | `monitor_inspect`     | Shared snapshots/metadata, USB setup, and USB/HTTPS calibration commands |
 | `monitor_calibration` | Validated camera/panel profiles, application, and durable save/reload    |
+| `monitor_recognition` | PF/OFF segment decoding, temporal confirmation, and observation validity |
 | `monitor_settings`    | Independent identity, connection, and inspection-access records          |
 | `monitor_wifi`        | Native station lifecycle from confirmed saved settings                   |
 | `monitor_build`       | Exact build identity and storage/hardware compatibility contract         |

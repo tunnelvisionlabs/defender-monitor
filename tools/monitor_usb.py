@@ -20,6 +20,7 @@ INFO, IMAGE = 1, 2
 CAL_STATUS, CAL_CAMERA, CAL_APPLY, CAL_ALIGN, CAL_SAVE, CAL_SAVED = range(9, 15)
 OTA_STATUS, OTA_STAGE, OTA_CANCEL, OTA_ACTIVATE = range(15, 19)
 OTA_STAGE_UPLOAD = 19
+OBSERVATION = 20
 CAL_JSON_MAX = 2048
 HEADER = struct.Struct("<4sBBBBIH")
 IMAGE_BYTES = 320 * 240 * 2
@@ -219,6 +220,54 @@ class Client:
             if self.pending or self.reader.buffer or self.reader.discard:
                 raise InspectionError("Trailing HTTPS protocol data")
             self.port.finish()
+
+    def observation(self):
+        """Read current and separately historical panel evidence; never renew it.
+
+        The returned age belongs to the monitor's monotonic read time, not the
+        eventual caller receipt time. Consumers must account for elapsed time.
+        """
+        info = self.inspect()
+        if info.get("recognition") != {"protocol": 1}:
+            raise InspectionError("Selected firmware does not support panel observations")
+        began = self.clock()
+        raw = self.request(OBSERVATION)
+        self._finish()
+        try:
+            result = json.loads(raw)
+            states = {"unknown", "off", "pressure_fault"}
+            validity = {"no_source", "fresh", "unreadable", "uncalibrated", "invalid_calibration",
+                        "invalid_source", "unavailable", "stale", "no_memory", "confirming", "incomplete_calibration"}
+            if (type(result["protocol"]) is not int or result["protocol"] != 1 or result["boot_id"] != info["boot_id"] or
+                    result["validity"] not in validity or type(result["pf_calibrated"]) is not bool):
+                raise ValueError()
+            for reading in (result, result["last_confirmed"]):
+                if reading["state"] not in states:
+                    raise ValueError()
+                for key in ("sequence", "source_us", "window_start_us", "calibration_revision", "camera_revision"):
+                    if type(reading[key]) is not int or reading[key] < 0:
+                        raise ValueError()
+                if type(reading["age_us"]) is not int or reading["age_us"] < -1:
+                    raise ValueError()
+                if reading["state"] != "unknown" and (reading["sequence"] == 0 or reading["source_us"] <= 0 or
+                        not 0 < reading["window_start_us"] <= reading["source_us"] or reading["age_us"] < 0 or
+                        reading["calibration_revision"] == 0 or reading["camera_revision"] == 0):
+                    raise ValueError()
+            if result["validity"] == "fresh":
+                if result["state"] == "unknown" or not 0 <= result["age_us"] <= 1_000_000:
+                    raise ValueError()
+            elif result["state"] != "unknown":
+                raise ValueError()
+            for key in ("known", "on", "uncertain"):
+                if not isinstance(result[key], list) or len(result[key]) != 3 or any(
+                        type(mask) is not int or not 0 <= mask <= 127 for mask in result[key]):
+                    raise ValueError()
+            for key in ("processed", "confirmed_off", "confirmed_pf", "degraded", "last_process_us", "max_process_us", "workspace_bytes"):
+                if type(result[key]) is not int or result[key] < 0:
+                    raise ValueError()
+            return dict(result, request_elapsed_us=max(0, int((self.clock() - began) * 1_000_000)))
+        except (KeyError, TypeError, ValueError, UnicodeError) as error:
+            raise InspectionError("Malformed or mismatched panel observation") from error
 
     def request(self, operation, payload=b""):
         """Serialized setup request. Caller must inspect target before mutation."""
@@ -429,6 +478,7 @@ def main(argv=None):
     parser.add_argument("--bundle", type=Path, help="Require this verified bundle's exact running build")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("inspect")
+    commands.add_parser("observation")
     image = commands.add_parser("image")
     image.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -458,6 +508,8 @@ def main(argv=None):
             client = Client(port, args.profile, expected_elf, timeout_s=20 if args.address else 15)
             if args.command == "inspect":
                 print(json.dumps(client.inspect(), indent=2))
+            elif args.command == "observation":
+                print(json.dumps(client.observation(), indent=2))
             else:
                 metadata, pixels = client.capture()
                 save_capture(args.output, metadata, pixels)

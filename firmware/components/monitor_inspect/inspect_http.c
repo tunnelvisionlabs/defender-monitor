@@ -103,7 +103,8 @@ bool inspect_http_handle(const inspect_http_request_t *request,
     inspect_packet_t *packet = &workspace->packet;
     if (used <= start || body[used - 1] != 0 || !inspect_decode(body + start, used - start - 1, packet) ||
         packet->type != INSPECT_REQUEST || packet->status != 0 || packet->request_id == 0 ||
-        !(((packet->operation == INSPECT_INFO || packet->operation == INSPECT_IMAGE) && packet->length == 0) ||
+        !(((packet->operation == INSPECT_INFO || packet->operation == INSPECT_IMAGE ||
+            packet->operation == INSPECT_OBSERVATION) && packet->length == 0) ||
           (packet->operation >= INSPECT_CAL_STATUS && packet->operation <= INSPECT_OTA_STAGE_UPLOAD)))
         return error_response(request, 400);
     const uint8_t operation = packet->operation;
@@ -121,6 +122,7 @@ bool inspect_http_handle(const inspect_http_request_t *request,
         return complete && request->alive(request->context);
     }
     if (!monitor_ota_mutations_allowed() && operation != INSPECT_INFO && operation != INSPECT_IMAGE &&
+        operation != INSPECT_OBSERVATION &&
         operation != INSPECT_CAL_STATUS && operation != INSPECT_CAL_SAVED)
         return http_sink(&sink, INSPECT_RESPONSE, operation, INSPECT_NOT_READY, id, NULL, 0);
     if (!inspect_service_calibration(operation, id, packet->payload, packet->length,

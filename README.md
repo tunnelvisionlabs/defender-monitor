@@ -59,9 +59,13 @@ connects independently with offline correction and local/USB status.
 [Authenticated Wi-Fi inspection](docs/wifi-inspection.md) shares the same image
 and device contracts, using saved owner trust without MQTT or Home Assistant.
 
-Recognition, MQTT publishing, touch behavior, and the complete light shroud are
-not implemented. There is no installable Home Assistant integration.
-Requirements and implementation order are tracked in the
+[Pressure-fault and OFF recognition](docs/panel-recognition.md) runs
+independently on the ESP32 with calibrated segment geometry, bounded freshness,
+and historical results kept separate from current readings. Controlled
+fault/recovery coverage does not establish actual panel PF accuracy. MQTT
+publishing, other panel modes, TDS recognition, touch behavior, and the complete
+light shroud are not implemented. There is no installable Home Assistant
+integration. Requirements and implementation order are tracked in the
 [MVP Story](https://github.com/tunnelvisionlabs/defender-monitor/issues/1).
 
 This is an observation project: the monitor does not operate the RO controls or

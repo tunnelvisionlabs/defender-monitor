@@ -121,7 +121,20 @@ int main(int argc, char **argv)
         fake_calibration_init_error = ESP_FAIL;
     monitor_calibration_init();
     cJSON *result;
-    if (strcmp(scenario, "unconfigured_status_exposes_limits_without_storage_writes") == 0) {
+    if (strcmp(scenario, "recognition_receives_only_active_matching_frame_profiles") == 0) {
+        monitor_camera_frame_t frame={0}; monitor_calibration_profile_t selected={0}; uint32_t revision=999;
+        assert(!monitor_calibration_for_frame(&frame,&selected,&revision) && revision==999);
+        apply(); fake_sdk_prepare_frame(fake_sdk.now_us);
+        assert(monitor_camera_acquire(&frame)==ESP_OK);
+        monitor_calibration_observe(&frame);
+        assert(monitor_calibration_for_frame(&frame,&selected,&revision) && revision!=999);
+        assert(selected.digits[0].x==220);
+        ++frame.controls_revision; assert(!monitor_calibration_for_frame(&frame,&selected,&revision));
+        --frame.controls_revision; frame.boot_id[0]^=1;
+        assert(!monitor_calibration_for_frame(&frame,&selected,&revision)); frame.boot_id[0]^=1;
+        fake_sdk.now_us+=1000001; assert(!monitor_calibration_for_frame(&frame,&selected,&revision));
+        assert(monitor_camera_release(&frame)==ESP_OK);
+    } else if (strcmp(scenario, "unconfigured_status_exposes_limits_without_storage_writes") == 0) {
         result = status(); assert(integer(result, "exposure_max") == 1000 && !flag(result, "applied"));
         assert(integer(result, "revision") == 0 && fake_calibration_writes == 0); cJSON_Delete(result);
     } else if (strcmp(scenario, "profile_application_and_alignment_use_confirmed_frames") == 0) {

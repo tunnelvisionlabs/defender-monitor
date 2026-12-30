@@ -27,7 +27,7 @@ static bool collect(void *context, uint8_t type, uint8_t operation, uint8_t stat
 {
     (void)id;
     peer_t *p = context;
-    assert(operation == INSPECT_IMAGE || operation == INSPECT_INFO ||
+    assert(operation == INSPECT_IMAGE || operation == INSPECT_INFO || operation == INSPECT_OBSERVATION ||
            (operation >= INSPECT_CAL_STATUS && operation <= INSPECT_OTA_STAGE_UPLOAD));
     ++p->packets; fake_inspection_now += p->send_delay;
     if (type == INSPECT_RESPONSE) {
@@ -84,6 +84,30 @@ int main(int argc, char **argv)
     assert(argc == 2); const char *scenario = argv[1];
     fake_inspection_reset(); peer.alive = true;
     assert(inspect_service_init() == ESP_OK);
+    if (strstr(scenario, "observation_") != NULL) {
+        monitor_inspection_access_t access = {.revision=1, .error=ESP_OK};
+        memset(access.access_token, 'a', 64);
+        char authorization[72] = "Bearer "; memset(authorization+7, 'a', 64); authorization[71]=0;
+        inspect_packet_t packet = {.type=INSPECT_REQUEST, .operation=INSPECT_OBSERVATION, .request_id=42};
+        if (strcmp(scenario, "observation_payload_is_rejected") == 0) packet.length=1;
+        if (strcmp(scenario, "unauthorized_observation_cannot_read_a_result") == 0) authorization[12]='b';
+        peer.body[0]=0;
+        peer.body_length=1+inspect_encode(&packet, peer.body+1, sizeof(peer.body)-1);
+        inspect_http_workspace_t *workspace=calloc(1,sizeof(*workspace)); assert(workspace);
+        inspect_http_request_t request={.method="POST", .path=INSPECT_HTTP_PATH, .authorization=authorization,
+            .content_type="application/octet-stream", .content_length=peer.body_length,
+            .context=&peer,.read=read_body,.start=start_http,.write=write_http,.alive=alive};
+        fake_inspection_mutations_allowed=false;
+        assert(inspect_http_handle(&request,&access,workspace));
+        if (packet.length != 0) assert(peer.http_status==400 && peer.packets==0);
+        else if (authorization[12]!='a') assert(peer.http_status==401 && peer.reads==0 && peer.packets==0);
+        else {
+            assert(peer.http_status==200 && peer.packets==1 && peer.response_status==INSPECT_OK);
+            assert(strstr(peer.metadata,"\"validity\":\"no_source\",\"state\":\"unknown\"") != NULL);
+        }
+        assert(fake_inspection_calibration_calls==0 && fake_inspection_ota_calls==0);
+        free(workspace); return 0;
+    }
     if (strncmp(scenario, "upload_http_", 12) == 0) {
         monitor_inspection_access_t access = {.revision = 1, .error = ESP_OK};
         memset(access.access_token, 'a', 64);

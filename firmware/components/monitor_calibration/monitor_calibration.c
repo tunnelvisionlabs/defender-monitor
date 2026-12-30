@@ -350,6 +350,23 @@ void monitor_calibration_observe(const monitor_camera_frame_t *frame)
     if (activated) monitor_preview_set_calibration("PROFILE APPLIED");
 }
 
+bool monitor_calibration_for_frame(const monitor_camera_frame_t *frame,
+                                    monitor_calibration_profile_t *profile, uint32_t *revision)
+{
+    if (frame == NULL || profile == NULL || revision == NULL || frame->data == NULL ||
+        frame->length != MONITOR_CAMERA_FRAME_BYTES || frame->width != MONITOR_CAMERA_WIDTH ||
+        frame->height != MONITOR_CAMERA_HEIGHT || frame->format != MONITOR_CAMERA_RGB565 ||
+        frame->sequence == 0 || frame->capture_started_us <= 0) return false;
+    const int64_t now = esp_timer_get_time();
+    if (frame->capture_started_us > now || now - frame->capture_started_us > MONITOR_CAMERA_MAX_AGE_US)
+        return false;
+    const calibration_state_t state = snapshot();
+    if (!state.active || !state.has_profile || state.awaiting_frame || state.camera_error != ESP_OK ||
+        frame->controls_revision != state.camera_revision ||
+        memcmp(frame->boot_id, state.boot_id, sizeof(state.boot_id)) != 0) return false;
+    *profile = state.profile; *revision = state.revision; return true;
+}
+
 size_t monitor_calibration_request(monitor_calibration_command_t command,
                                    const char *input, size_t length, char *output, size_t capacity)
 {

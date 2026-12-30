@@ -121,7 +121,7 @@ class Connection:
             packet = usb.decode(raw[:-1]) if raw.endswith(b"\0") else None
             if (len(wire) > usb.MAX_WIRE + 1 or packet is None or packet.kind != usb.REQUEST or
                     packet.status != 0 or
-                    not ((packet.operation in (usb.INFO, usb.IMAGE) and not packet.payload) or
+                    not ((packet.operation in (usb.INFO, usb.IMAGE, usb.OBSERVATION) and not packet.payload) or
                          (usb.CAL_STATUS <= packet.operation <= usb.CAL_SAVED and len(packet.payload) <= usb.CAL_JSON_MAX) or
                          (usb.OTA_STATUS <= packet.operation <= usb.OTA_STAGE_UPLOAD and len(packet.payload) <= usb.MAX_PAYLOAD))):
                 raise usb.InspectionError("Wi-Fi endpoint supports bounded inspection/calibration/OTA requests only")

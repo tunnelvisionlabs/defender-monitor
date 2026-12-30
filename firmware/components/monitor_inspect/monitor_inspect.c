@@ -95,12 +95,15 @@ static void handle_request(void)
                     s_usb->rx_packet.request_id, NULL, 0);
     } else if (!monitor_ota_mutations_allowed() &&
                s_usb->rx_packet.operation != INSPECT_INFO && s_usb->rx_packet.operation != INSPECT_IMAGE &&
+               s_usb->rx_packet.operation != INSPECT_OBSERVATION &&
                s_usb->rx_packet.operation != INSPECT_SETTINGS && s_usb->rx_packet.operation != INSPECT_CAL_STATUS &&
                s_usb->rx_packet.operation != INSPECT_CAL_SAVED) {
         settings_transfer_clear(s_upload);
         send_packet(INSPECT_RESPONSE, s_usb->rx_packet.operation, INSPECT_NOT_READY, s_usb->rx_packet.request_id, NULL, 0);
-    } else if (s_usb->rx_packet.operation == INSPECT_INFO && s_usb->rx_packet.length == 0) {
-        inspect_service_respond(INSPECT_INFO, s_usb->rx_packet.request_id, usb_sink, NULL, s_usb->tx_packet.payload);
+    } else if ((s_usb->rx_packet.operation == INSPECT_INFO || s_usb->rx_packet.operation == INSPECT_OBSERVATION) &&
+               s_usb->rx_packet.length == 0) {
+        inspect_service_respond(s_usb->rx_packet.operation, s_usb->rx_packet.request_id,
+                               usb_sink, NULL, s_usb->tx_packet.payload);
     } else if (s_usb->rx_packet.operation == INSPECT_IMAGE && s_usb->rx_packet.length == 0) {
         inspect_service_respond(INSPECT_IMAGE, s_usb->rx_packet.request_id, usb_sink, NULL, s_usb->tx_packet.payload);
     } else if (inspect_service_calibration(s_usb->rx_packet.operation, s_usb->rx_packet.request_id,

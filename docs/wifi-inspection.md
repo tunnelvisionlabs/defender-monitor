@@ -5,6 +5,8 @@ ESP-IDF HTTPS, using the same framing, build/profile checks, camera controls,
 progress, and complete raw snapshots as USB. MQTT and Home Assistant can remain
 unconfigured. Explicit [calibration commands](calibration.md) now use the same
 paired connection for controls, profile application, alignment, and saving.
+Read-only [panel observations](panel-recognition.md) use the same verified
+connection and keep current validity separate from historical readings.
 
 ## Windows workflow
 
