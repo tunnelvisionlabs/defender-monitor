@@ -7,9 +7,9 @@ reporting rules once per second. If the stream is silent, the reader can request
 Modbus register 1, which supplies only the filtered distance in millimetres. It
 accepts distances from 0.15 to 40 m.
 
-The reporting logic compares distances in millimetres and publishes metres. The
-raw diagnostic stays separate. Tank geometry, volume calculations, and display
-unit conversions belong downstream.
+The reporting logic compares distances in millimetres and publishes metres.
+[Raw distance remains diagnostic only](radar-fallback.md). Tank geometry, volume
+calculations, and display unit conversions belong downstream.
 
 ## Availability
 
