@@ -81,6 +81,9 @@ class PressureStartup {
   }
 
   bool active() const { return active_; }
+  // A fresh low dwell has armed at least one start rule since boot or
+  // the end of the last capture. Invalid input clears both rules.
+  bool armed() const { return idle_.armed || residual_.armed; }
   uint32_t number() const { return trace().number; }  // Since boot, including in progress.
   uint32_t elapsed_ms(uint32_t now) const { return now - start_; }
   // Summary changes on Finished. The two buffers rotate on Started. Read only

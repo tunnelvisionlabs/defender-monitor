@@ -159,6 +159,78 @@ These rules have synthetic trace coverage. Compare local shutdown traces with
 the candidate limits before relying on the interpretation. Inlet pressure alone
 cannot determine tank level or why a refill stopped.
 
+## Home Assistant diagnostics
+
+**Pressure Phase** describes the current inference. A startup failure can remain
+in the results after the phase returns to idle. Pressure evidence cannot
+establish a panel fault code, motor state, or production.
+
+An invalid conversion or a gap over 150 ms leaves the live phase Unknown until a
+fresh low dwell or a supported transition. The historical results remain
+available. A Home Assistant disconnect alone does not interrupt sampling or
+reset the phase clock.
+
+| Phase          | Evidence                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| Unknown        | Boot without a low dwell, an invalid reading, or unresolved evidence                      |
+| Idle           | A low dwell armed a start rule, or pressure reached idle during shutdown or after a flush |
+| Starting       | The start or retry rule detected a fresh rise                                             |
+| Engaged        | The timed pressure drop suggests engagement                                               |
+| Running        | Recovery met the stability test                                                           |
+| Failed startup | An early collapse or confirmed fault surge                                                |
+| Shutdown pause | The first qualifying shutdown step after running                                          |
+| Repressurizing | The rebound has a separate confirming reading                                             |
+
+Group **Pressure Boot ID** (a random eight-digit hexadecimal marker generated at
+boot) with **Pressure Startup Count Since Boot**. Zero means no attempt. Each
+rise increments the count and clears the current attempt's offsets. **Pressure
+Startup Result** reports Waiting, In progress, Early collapse, Fault surge,
+Running, or Uncertain. **Last Pressure Startup Number** and **Last Pressure
+Startup Result** identify the attempt behind the existing summary measurements.
+They advance together when the 15 s recording ends, including on Incomplete.
+Before the first summary the number is unknown. **Pressure Startup Capture**
+still describes recording coverage.
+
+**Pressure Shutdown Result** is None before a qualifying shutdown, Pending
+during the pause, Direct decay if idle came first, Rebound during confirmed
+repressurization, Finished after its return to idle, or Uncertain when the
+evidence did not resolve the path.
+
+| Entity                                | Time origin or measurement                                                              | Snapshot key              |
+| ------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------- |
+| Pressure Phase Since Boot             | Uptime when the current phase became known, in seconds                                  | `phase_since_ms`          |
+| Pressure Engagement Offset            | Seconds from startup to the engagement dip                                              | `engagement_ms`           |
+| Pressure Startup Outcome Onset        | Seconds from startup to the collapse, estimated fault stop, or start of stable recovery | `onset_ms`                |
+| Pressure Startup Outcome Confirmation | Seconds from startup to the supported decision                                          | `confirmed_ms`            |
+| Pressure Shutdown Offset              | Seconds from startup to the shutdown trigger, or estimated stop for a fault surge       | `shutdown_ms`             |
+| Pressure Shutdown to Rebound Delay    | Seconds from shutdown to the first supported rebound                                    | `rebound_delay_ms`        |
+| Pressure Rebound Confirmation         | Seconds from shutdown to the confirming reading                                         | `rebound_confirmation_ms` |
+| Pressure Rebound                      | Pressure at the first supported rebound, in psi                                         | `rebound_psi`             |
+
+The phase clock starts when the evidence supports the transition. For example,
+the age of Repressurizing starts at confirmation, while the delay dates the
+earlier rise. Absent timings and pressures are unknown, including the delay when
+a flush was skipped.
+
+### Check recovery after a disconnect
+
+1. Note the boot ID, count, phase, and phase start. With the monitor still
+   powered, disconnect the Home Assistant client during an observed cycle.
+   Sampling and recognition continue locally.
+2. Reconnect and let the native API refresh its cached entities. Separate
+   entities can arrive at different times. For one consistent view, run
+   **Developer Tools → Actions** → ESPHome → `get_pressure_diagnostics` without
+   arguments. The response includes `boot_id`, `attempt`, `capture`,
+   `summary_attempt` (zero before the first summary), `summary_result`, `phase`,
+   `startup_result`, `shutdown_result`, and the fields above. Missing readings
+   are JSON `null`. All `_ms` values use milliseconds.
+3. Check that the same boot and attempt retain their offsets. A changed boot ID
+   starts a new history. On a retry, associate the old summary with
+   `summary_attempt`. Read `phase_age_ms` directly or subtract `phase_since_ms`
+   from `uptime_ms`. Repeating the action during a steady phase should increase
+   age while preserving the start time. A read does not cause a transition or
+   replay missed events.
+
 ## Retrieve the latest traces
 
 After installing the firmware, open **Developer Tools → Actions** in Home

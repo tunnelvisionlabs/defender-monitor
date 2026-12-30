@@ -11,6 +11,7 @@ esphome:
     - water-system-monitor/pressure_shutdown.h
     - water-system-monitor/pressure_flush.h
     - water-system-monitor/pressure_loop.h
+    - water-system-monitor/pressure_diagnostics.h
     - water-system-monitor/pressure_trace_response.h
   on_boot:
     # Template numbers load at priority 800. Validate related values together.
@@ -27,6 +28,7 @@ esphome:
     - priority: -100
       then:
         - lambda: |-
+            water_monitor::pressure_diagnostics().begin(esphome::random_uint32(), esphome::millis_64());
             id(startup_count).publish_state(0);
             id(startup_status).publish_state("Waiting");
 
@@ -75,6 +77,12 @@ api:
             data: !lambda |-
               const auto &capture = water_monitor::pressure_loop().shutdown();
               water_monitor::write_pressure_trace(root, capture.trace(), capture.active());
+    - action: get_pressure_diagnostics
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              water_monitor::pressure_diagnostics().write(root, esphome::millis_64());
     - action: get_radar_frame_rate
       supports_response: only
       then:
@@ -255,6 +263,29 @@ number:
               *id(idle_pressure_threshold), &water_monitor::PressureSettings::idle, x);
 
 text_sensor:
+  - <<: &pressure_text
+      platform: template
+      entity_category: diagnostic
+      update_interval: never
+    id: pressure_boot_id
+    name: Pressure Boot ID
+
+  - <<: *pressure_text
+    id: pressure_phase
+    name: Pressure Phase
+
+  - <<: *pressure_text
+    id: pressure_startup_result
+    name: Pressure Startup Result
+
+  - <<: *pressure_text
+    id: last_startup_result
+    name: Last Pressure Startup Result
+
+  - <<: *pressure_text
+    id: pressure_shutdown_result
+    name: Pressure Shutdown Result
+
   - platform: template
     id: startup_status
     name: Pressure Startup Capture
@@ -276,6 +307,7 @@ interval:
           static water_monitor::NumericReportGate diagnostic_gate(60000);
           const float voltage = id(pressure_adc_voltage).sample();
           const uint32_t now = millis();
+          const uint64_t uptime = esphome::millis_64();
           if (diagnostic_gate.should_publish(voltage, now)) {
             id(pressure_loop_voltage).publish_state(voltage);
             id(pressure_loop_current).publish_state(voltage * (1000.0f / 120.0f));
@@ -306,6 +338,16 @@ interval:
             }
             default:
               break;
+          }
+          auto &diagnostics = water_monitor::pressure_diagnostics();
+          if (diagnostics.update(loop, reading, uptime)) {
+            diagnostics.publish(
+                id(pressure_boot_id), id(pressure_phase), id(pressure_startup_result),
+                id(last_startup_result), id(pressure_shutdown_result),
+                id(last_startup_number), id(pressure_phase_since), id(pressure_engagement),
+                id(pressure_startup_onset), id(pressure_startup_confirmation),
+                id(pressure_shutdown_offset), id(pressure_rebound_delay),
+                id(pressure_rebound_confirmation), id(pressure_rebound));
           }
 
   - interval: 20ms
@@ -362,6 +404,56 @@ sensor:
     name: Pressure Startup Count Since Boot
     entity_category: diagnostic
     accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: last_startup_number
+    name: Last Pressure Startup Number
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - <<: &pressure_duration
+      platform: template
+      entity_category: diagnostic
+      device_class: duration
+      unit_of_measurement: s
+      accuracy_decimals: 3
+      update_interval: never
+    id: pressure_phase_since
+    name: Pressure Phase Since Boot
+
+  - <<: *pressure_duration
+    id: pressure_engagement
+    name: Pressure Engagement Offset
+
+  - <<: *pressure_duration
+    id: pressure_startup_onset
+    name: Pressure Startup Outcome Onset
+
+  - <<: *pressure_duration
+    id: pressure_startup_confirmation
+    name: Pressure Startup Outcome Confirmation
+
+  - <<: *pressure_duration
+    id: pressure_shutdown_offset
+    name: Pressure Shutdown Offset
+
+  - <<: *pressure_duration
+    id: pressure_rebound_delay
+    name: Pressure Shutdown to Rebound Delay
+
+  - <<: *pressure_duration
+    id: pressure_rebound_confirmation
+    name: Pressure Rebound Confirmation
+
+  - platform: template
+    id: pressure_rebound
+    name: Pressure Rebound
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
     update_interval: never
 
   - platform: template

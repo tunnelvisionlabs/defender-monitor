@@ -25,7 +25,9 @@ divider to be present. Both analog channels use single-ended measurements.
   immediately.
   [Startup, retry, and shutdown capture](water-system-monitor/startup-capture.md)
   adds 100 ms live reporting slots, two startup traces, one shutdown trace,
-  summary diagnostics, and adjustable recognition thresholds.
+  summary diagnostics, and adjustable recognition thresholds. The
+  [pressure phase and recovery guide](water-system-monitor/startup-capture.md#home-assistant-diagnostics)
+  explains the current interpretation and how to check it after a reconnect.
 - **Conductivity** is sampled every second and reports a 0.5 µS/cm change or a
   60 s refresh. A recorder voltage at or below 5 mV, above 10 V, or missing for
   5 s yields an unknown reading. The voltage diagnostic reports the
@@ -93,8 +95,9 @@ ctest --test-dir .cache/wm-host --output-on-failure
 The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
-pressure settings, and JSON trace responses. Physical wiring, actual sampling
-cadence, and Home Assistant delivery require separate checks.
+pressure settings, native API diagnostics, and JSON trace responses. Physical
+wiring, actual sampling cadence, and Home Assistant delivery require separate
+checks.
 
 To validate and compile a private node deliberately, substitute the path to its
 entry file in the following example. These commands leave the device alone.
