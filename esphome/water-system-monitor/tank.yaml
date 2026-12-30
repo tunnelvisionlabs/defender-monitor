@@ -1,7 +1,6 @@
 # Optional local calibration for one vertical, constant-area tank.
 esphome:
   includes:
-    - calibration_number.h
     - tank_volume.h
   on_boot:
     - priority: 700

@@ -40,7 +40,10 @@ def main():
     parser.add_argument("--base-only", action="store_true",
                         help="Compile the original sensors without optional calculations")
     args = parser.parse_args()
-    substitutions = ["-s", "enable_tank_volume", "false"] if args.base_only else []
+    substitutions = []
+    if args.base_only:
+        substitutions = ["-s", "enable_tank_volume", "false",
+                         "-s", "enable_estimated_tds", "false"]
     # ESPHome looks for secrets beside the package before checking the node.
     if (SOURCE / "secrets.yaml").exists():
         sys.exit("Keep secrets.yaml with the private node under local/, outside esphome/.")

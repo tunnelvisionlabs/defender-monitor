@@ -75,12 +75,32 @@ Changing either setting recalculates both outputs from the supported distance at
 its original observation time. An edit or recovery establishes a new baseline.
 Neither it nor an unchanged refresh counts as movement.
 
-To omit the tank entities at build time while keeping the original sensors, set
-this substitution in the node entry file.
+### Estimated TDS
+
+**Estimated TDS** reports estimated total dissolved solids in ppm. The
+[TDS package](water-system-monitor/tds.yaml) multiplies the unrounded local
+**Myron Conductivity** reading in µS/cm by **TDS Conversion Factor**. This
+water-specific factor starts at 0.55. Enter a value from 0.01 through 1.00 in
+steps of 0.01. For example, 20.5 µS/cm gives 11.275 ppm at 0.55. Changing the
+factor to 0.50 immediately gives 10.25 ppm from that same reading.
+
+The estimate follows conductivity reports. An edit uses the most recent report
+and leaves the original measurement and its schedule unchanged. Zero
+conductivity gives zero ppm. An invalid recorder signal or a 5 s input timeout
+clears the estimate. A new factor can be saved during an outage, but the result
+stays unknown until conductivity recovers. Loss of either radar or conductivity
+leaves the other calculation independent.
+
+### Optional builds
+
+Both calculations are included by default. To omit either one at build time, add
+its substitution to the node entry file. With both set to false the original
+sensors remain available.
 
 ```yaml
 substitutions:
   enable_tank_volume: "false"
+  enable_estimated_tds: "false"
 ```
 
 ## Private configuration
@@ -140,9 +160,9 @@ ctest --test-dir .cache/wm-host --output-on-failure
 The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
-pressure settings, tank calibration and recovery, native API diagnostics, and
-JSON trace responses. Physical wiring, actual sampling cadence, and Home
-Assistant delivery require separate checks.
+pressure settings, tank calibration and recovery, conductivity and TDS, native
+API diagnostics, and JSON trace responses. Physical wiring, actual sampling
+cadence, and Home Assistant delivery require separate checks.
 
 To validate and compile a private node deliberately, substitute the path to its
 entry file in the following example. These commands leave the device alone.

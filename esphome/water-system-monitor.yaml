@@ -1,15 +1,21 @@
 # Include this package from a private node file. See esphome/README.md.
 substitutions:
   enable_tank_volume: "true"
+  enable_estimated_tds: "true"
 
 packages:
   tank: !include
     file: water-system-monitor/tank.yaml
     condition: ${enable_tank_volume}
+  tds: !include
+    file: water-system-monitor/tds.yaml
+    condition: ${enable_estimated_tds}
 
 esphome:
   includes:
+    - water-system-monitor/calibration_number.h
     - water-system-monitor/ld8001h_reader.h
+    - water-system-monitor/myron.h
     - water-system-monitor/reporting_gate.h
     - water-system-monitor/radar_reporting.h
     - water-system-monitor/radar_trace.h
@@ -605,18 +611,15 @@ sensor:
     on_value:
       then:
         - lambda: |-
-            static water_monitor::NumericReportGate conductivity_gate(60000, 0.5f);
+            static water_monitor::MyronRecorder recorder;
             static water_monitor::NumericReportGate diagnostic_gate(60000);
             const uint32_t now = millis();
             const float voltage = std::isfinite(x) ? x : NAN;
             if (diagnostic_gate.should_publish(voltage, now)) {
               id(myron_adc_voltage).publish_state(voltage);
             }
-            // 758II-111: 0–10 V represents 0–50 µS/cm; near-zero cannot prove power.
-            const float conductivity = (!std::isfinite(voltage) || voltage <= 0.005f || voltage > 10.0f)
-                ? NAN : voltage * 5.0f;
-            if (conductivity_gate.should_publish(conductivity, now)) {
-              id(myron_conductivity).publish_state(conductivity);
+            if (const auto conductivity = recorder.report(voltage, now)) {
+              id(myron_conductivity).publish_state(*conductivity);
             }
 
   - platform: template

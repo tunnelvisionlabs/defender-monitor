@@ -1,0 +1,42 @@
+# Optional estimate based on the local Myron Conductivity sensor.
+esphome:
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            water_monitor::tds_estimate().factor.restore(*id(tds_conversion_factor));
+            id(estimated_tds).publish_state(NAN);
+
+number:
+  - platform: template
+    id: tds_conversion_factor
+    name: TDS Conversion Factor
+    entity_category: config
+    mode: box
+    min_value: 0.01
+    max_value: 1.00
+    step: 0.01
+    initial_value: 0.55
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          auto &tds = water_monitor::tds_estimate();
+          if (tds.factor.edit(*id(tds_conversion_factor), x)) {
+            id(estimated_tds).publish_state(tds.ppm(id(myron_conductivity).state));
+          }
+
+sensor:
+  - id: !extend myron_conductivity
+    on_value:
+      then:
+        - lambda: |-
+            id(estimated_tds).publish_state(water_monitor::tds_estimate().ppm(x));
+
+  - platform: template
+    id: estimated_tds
+    name: Estimated TDS
+    unit_of_measurement: ppm
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never

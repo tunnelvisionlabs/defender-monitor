@@ -8,7 +8,7 @@ if(NOT EXISTS "${ARDUINOJSON_INCLUDE_DIR}/ArduinoJson.h")
     message(FATAL_ERROR "Set ARDUINOJSON_INCLUDE_DIR as described in esphome/README.md")
 endif()
 
-foreach(suite IN ITEMS ld8001h_reader pressure_startup pressure_recognition pressure_settings
+foreach(suite IN ITEMS ld8001h_reader myron_tds pressure_startup pressure_recognition pressure_settings
                        pressure_shutdown pressure_flush pressure_diagnostics pressure_trace_response
                        radar_availability radar_averaging radar_fallback radar_reporting radar_trace
                        reporting_gate tank_radar tank_volume)

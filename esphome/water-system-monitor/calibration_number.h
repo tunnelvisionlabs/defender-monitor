@@ -17,7 +17,7 @@ class CalibrationNumber {
   // Run on the ESPHome loop after the number has loaded its preferences.
   template<typename Number>
   void restore(Number &number) {
-    value_ = valid(number.state) ? decimal(number.state) : initial_;
+    value_ = decimal(valid(number.state) ? number.state : initial_);
     if (number.state != static_cast<float>(value_)) number.publish_state(value_);
   }
 
