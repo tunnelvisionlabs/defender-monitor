@@ -17,9 +17,9 @@ struct Replay {
   bench::RadarObservation latest;
   water_monitor::TankVolume tank;
 
-  explicit Replay(float reference = 1000) {
+  explicit Replay(float reference = 1000, float gallons_per_inch = 2) {
     water_monitor::radar_report_gate() = {};
-    TemplateNumberFake empty{reference}, scale{2};
+    TemplateNumberFake empty{reference}, scale{gallons_per_inch};
     tank.restore(empty, scale);
   }
 
@@ -96,6 +96,43 @@ static void an_unchanged_idle_refresh_keeps_the_last_movement_time() {
   }
 }
 
+static void whole_millimetres_land_exactly_on_full_start_and_empty() {
+  Replay r(1505, 2.54f);  // 0.1 gal/mm
+  const auto &s = r.tank.level();
+  r.feed(0, 535);
+  r.feed(100, 535);
+  r.check(100);
+  assert(s.available_gallons == 97);
+  r.feed(1100, 1102);
+  r.check(1100);
+  assert(s.available_gallons == 40.3);
+  r.feed(2100, 1505);
+  r.check(2100);
+  assert(s.relative_gallons == 0 && s.available_gallons == 0);
+}
+
+static void trimmed_means_stay_on_the_correct_side_of_full_and_empty() {
+  for (int mm : {535, 1505}) {
+    for (int offset : {-1, 1}) {
+      Replay r(1505, 2.54f);
+      r.feed(0, mm);
+      r.feed(100, mm);
+      r.check(100, 30);
+      // Trimming leaves one displaced frame out of 28. Snapping this
+      // mean to a whole mm would hide a real difference at the threshold.
+      for (int i = 1; i <= 30; ++i) {
+        const uint32_t t = 100 + i * 100;
+        r.feed(t, i <= 2 ? mm + offset : mm);
+        if (i % 10 == 0) r.check(t, 30);
+      }
+      const auto &s = r.tank.level();
+      const double expected = (mm == 535 ? 97 : 0) - offset / 280.0;
+      assert(std::abs(s.relative_gallons - expected) < 0.00002);
+      assert(s.available_gallons == (expected > 0 ? s.relative_gallons : 0));
+    }
+  }
+}
+
 static void pressurized_volume_uses_the_unrounded_two_block_report_once() {
   Replay r;
   const auto &s = r.tank.level();
@@ -126,6 +163,8 @@ int main() {
   unconfigured_tank_keeps_the_original_radar_distance();
   identical_recovery_after_loss_starts_a_new_baseline();
   an_unchanged_idle_refresh_keeps_the_last_movement_time();
+  whole_millimetres_land_exactly_on_full_start_and_empty();
+  trimmed_means_stay_on_the_correct_side_of_full_and_empty();
   pressurized_volume_uses_the_unrounded_two_block_report_once();
   std::puts("Tank radar integration scenarios passed");
 }

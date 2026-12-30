@@ -82,12 +82,22 @@ class TankVolume {
 
  private:
   void calculate() {
-    level_.gallons_per_mm = scale_.value() > 0 ? scale_.value() / 25.4 : NAN;
+    // A scale step is 0.0001 gal/in. Keep the numerator integral for
+    // whole-mm levels so a decimal threshold and its volume round alike.
+    const double steps = std::round(scale_.value() * 10000);
+    constexpr double divisor = 254000;  // 25.4 mm/in × 10000 steps per gal/in.
+    level_.gallons_per_mm = steps > 0 ? steps / divisor : NAN;
     if (!empty_.value() || !scale_.value() || !std::isfinite(distance_m_)) {
       level_.available_gallons = level_.relative_gallons = NAN;
       return;
     }
-    const double signed_volume = (empty_.value() - 1000.0 * distance_m_) * level_.gallons_per_mm;
+    // The radar publishes float metres. Recover a whole mm only if
+    // publishing it would yield exactly this float. Keep all distinct
+    // fractional reports, including the nearest float on either side.
+    const double mm = 1000.0 * distance_m_;
+    const double whole = std::round(mm);
+    const double distance = static_cast<float>(whole) / 1000.0f == distance_m_ ? whole : mm;
+    const double signed_volume = (empty_.value() - distance) * steps / divisor;
     level_.relative_gallons = signed_volume;
     level_.available_gallons = signed_volume > 0 ? signed_volume : 0;
   }

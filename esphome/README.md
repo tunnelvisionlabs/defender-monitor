@@ -70,10 +70,13 @@ distances of 974.6, 1,000, and 1,025.4 mm give signed volumes of +2, 0, and −2
 gal and available volumes of 2, 0, and 0 gal.
 
 The calculation uses each supported filtered distance once, before client
-rounding. An unchanged level remains usable until the radar reports loss.
-Changing either setting recalculates both outputs from the supported distance at
-its original observation time. An edit or recovery establishes a new baseline.
-Neither it nor an unchanged refresh counts as movement.
+rounding. It recovers whole millimetres represented as floating-point metres so
+exact empty and full thresholds remain inclusive. Distinct fractional averages
+retain their precision. An unchanged level remains usable until the radar
+reports loss. Changing either setting recalculates both outputs from the
+supported distance at its original observation time. An edit or recovery
+establishes a new baseline. Neither it nor an unchanged refresh counts as
+movement.
 
 [Tank Net Discharge and its diagnostics](water-system-monitor/tank-rates.md) use
 timed changes in Available Water. Positive rates indicate drawdown.

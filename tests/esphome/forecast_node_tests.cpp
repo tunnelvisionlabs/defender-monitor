@@ -19,6 +19,37 @@ static void start_running(ForecastNode &node) {
   assert(node.result().sustained);
 }
 
+static void exact_radar_thresholds_control_both_empty_forecasts_and_refill_outcomes() {
+  ForecastNode empty;
+  TemplateNumberFake reference{1385}, scale{2.7888f};
+  empty.tank.restore(reference, scale);
+  empty.step(NAN, 1.385f);
+  assert(empty.level.available_gallons == 0);
+  empty.client.expect("empty", 0, "empty", 0);
+  empty.step(NAN, std::nextafter(1.385f, 0.f));
+  assert(empty.level.available_gallons > 0);
+  empty.client.expect("source_unavailable", NAN, "source_unavailable", NAN);
+
+  // At 0.1 gal/mm the inclusive full threshold is 970 mm above empty.
+  // A slightly longer air gap is still a real shortfall.
+  for (float metres : {0.535f, std::nextafter(0.535f, 1.f)}) {
+    ForecastNode node;
+    TemplateNumberFake height{1505}, factor{2.54f};
+    node.tank.restore(height, factor);
+    start_running(node);
+    node.step(40, metres);
+    node.advance(5950, 40);
+    node.step(60, metres);
+    if (metres == 0.535f) {
+      assert(node.level.available_gallons == 97);
+      assert(node.result().outcome == RefillOutcome::Completed);
+    } else {
+      assert(node.level.available_gallons < 97);
+      assert(node.result().outcome == RefillOutcome::Interrupted);
+    }
+  }
+}
+
 static void an_ordinary_draw_changes_assumptions_at_the_first_eligible_start_level() {
   ForecastNode node;
   slope(node, 0, 60, 5);
@@ -182,6 +213,7 @@ static void reconnect_reads_the_missed_retry_and_then_the_change_to_net_filling(
 }
 
 int main() {
+  exact_radar_thresholds_control_both_empty_forecasts_and_refill_outcomes();
   an_ordinary_draw_changes_assumptions_at_the_first_eligible_start_level();
   a_verified_refill_after_an_ambiguous_stop_restores_idle_estimates();
   current_loss_and_the_household_draw_diverge_during_production();
