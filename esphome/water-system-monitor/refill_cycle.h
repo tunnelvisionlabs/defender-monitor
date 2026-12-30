@@ -90,6 +90,7 @@ class RefillCycle {
       active_ = engaged_ = candidate_ = false;
       attempt_ = 0;
       sample_.reset();
+      lost_fill_idle_.reset();
       level_ = {};
       idle_high_.reset();
       recovered_flush_ = {};
@@ -119,6 +120,10 @@ class RefillCycle {
       // A gap can hide a stop. Forget the run, but allow a completely
       // new interval of pressure and rising levels to prove filling again.
       if (active_ && (result_.recovered || gap || !valid)) {
+        // A corroborated fill without a startup trace still qualifies
+        // for residual retry detection. Preserve only its idle limit,
+        // never a stop time or an endpoint across the gap.
+        if (result_.recovered && !attempt_) lost_fill_idle_ = settings_.idle;
         can_recover_ = result_.recovered || result_.sustained;
         abandon();
       }
@@ -159,6 +164,7 @@ class RefillCycle {
       }
       if (fresh && (!conversion || *observation > at)) accept(level);
       if (candidate_ && fresh && levels_.rising()) {
+        lost_fill_idle_.reset();
         candidate_ = can_recover_ = false;
         active_ = engaged_ = true;
         result_ = {State::Running, Outcome::InProgress, std::nullopt, true};
@@ -242,7 +248,14 @@ class RefillCycle {
     // in the same loop pass or arrive exactly at the shutdown trigger.
     const bool pending_stop = candidate_ && attempt_ && phase == Phase::Pause;
     // A witnessed start, shutdown, flush, or idle takes precedence.
-    if (phase != Phase::Unknown) can_recover_ = false;
+    if (phase != Phase::Unknown) {
+      can_recover_ = false;
+      lost_fill_idle_.reset();
+    } else if (lost_fill_idle_ && diag.sample_psi() <= *lost_fill_idle_) {
+      // Only the normal continuous low dwell can establish Idle now.
+      pressure.allow_recovered_retry();
+      lost_fill_idle_.reset();
+    }
     if (!can_recover_ || !radar_high_pressure(diag.sample_psi())) candidate_ = false;
 
     if (!engaged_ && (phase == Phase::Engaged || phase == Phase::Running)) {
@@ -347,6 +360,7 @@ class RefillCycle {
   ShutdownRise rise_;
   PressureFlush recovered_flush_;
   std::optional<uint64_t> sample_, idle_high_;
+  std::optional<float> lost_fill_idle_;
   std::optional<uint32_t> boot_;
   uint64_t engagement_ms_ = 0;
   uint32_t attempt_ = 0;

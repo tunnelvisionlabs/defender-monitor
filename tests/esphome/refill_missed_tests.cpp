@@ -8,11 +8,11 @@
 
 using namespace water_monitor;
 
-static void rising(CycleFake &f) {
-  f.sample(38, 0, 75);
+static void rising(CycleFake &f, double initial = 75) {
+  f.sample(38, 0, initial);
   for (int i = 1; i <= 7; ++i) {
     f.hold(38, 2950);
-    f.sample(38, 50, 75 + i / 10.0);
+    f.sample(38, 50, initial + i / 10.0);
     if (i < 7) assert(f.result().state == OperatingState::Unknown);
   }
   assert(f.result().state == OperatingState::Running && f.result().recovered);
@@ -77,6 +77,70 @@ static void residual_retry_needs_a_witnessed_end_and_continuous_low_dwell() {
     f.sample(20, test == Gap ? 151 : 50);
     assert(f.diag.attempt() == (test == Exact ? 1u : 0u));
   }
+}
+
+static void a_hidden_stop_starts_normal_supervision_after_a_fresh_low_dwell() {
+  for (float residual : {0.f, 7.f}) {
+    CycleFake f;
+    rising(f, 41);
+    f.sample(NAN);
+    const auto &watch = f.watch.result();
+    f.hold(residual, 2000);  // The first valid conversion was 50 ms into the hold.
+    assert(!f.cycle.off() && !f.watch.live() && std::isnan(watch.remaining_s));
+    f.sample(residual);
+    assert(f.cycle.off() && f.diag.attempt() == 0);
+    assert(!f.result().endpoint_ms && f.result().outcome == RefillOutcome::Unknown);
+    assert(watch.requested == true && watch.overdue == false);
+    assert(watch.reason == RefillReason::AwaitingStart && watch.remaining_s == 120);
+
+    // Crossing 40 gal cannot defer the watch already running at 41.7 gal.
+    f.hold(residual, 3000);
+    f.observe(41.7);
+    for (int i = 1; i <= 27; ++i) {
+      f.hold(residual, 1000);
+      f.observe((417 - i) / 10.0);
+    }
+    assert(watch.remaining_s == 90);
+    f.hold(residual, 60000);
+    f.observe(39);
+    f.hold(residual, 29000);
+    assert(watch.overdue == false && watch.remaining_s == 1);
+    f.hold(residual, 1000);
+    assert(watch.overdue == true && watch.reason == RefillReason::FailedToStart);
+    f.hold(residual, 30000);
+    f.observe(39);
+    f.hold(residual, 60000);
+    f.observe(39);  // 180 s since the draw stopped.
+    assert(watch.overdue == true && watch.remaining_s == 0);
+    assert(!f.result().endpoint_ms && f.result().outcome == RefillOutcome::Unknown);
+
+    f.start();
+    assert(f.diag.attempt() == 1 && f.result().state == OperatingState::Starting);
+    f.engage();
+    f.hold(40, 9950);
+    assert(watch.overdue == true && watch.reason == RefillReason::FailedToStart);
+    f.sample(40);
+    assert(f.result().sustained && watch.requested == true && watch.overdue == false);
+    assert(watch.reason == RefillReason::None && std::isnan(watch.remaining_s));
+  }
+}
+
+static void a_hidden_stop_cannot_bypass_the_idle_limit_or_bridge_a_second_gap() {
+  CycleFake f;
+  f.pressure.settings().idle = 10;
+  rising(f);
+  f.sample(NAN);
+  f.hold(14, 3000);
+  assert(!f.cycle.off());
+  f.start();
+  assert(f.diag.attempt() == 0);
+
+  f.hold(7, 2000);
+  f.sample(7, 151);
+  f.hold(7, 1950);
+  assert(!f.cycle.off());
+  f.sample(7);
+  assert(f.cycle.off() && !f.result().endpoint_ms && f.watch.result().remaining_s == 120);
 }
 
 static void the_first_retry_keeps_interruption_grace_until_recovery() {
@@ -189,6 +253,8 @@ static void a_short_boot_fill_and_invalid_edits_cannot_manufacture_success() {
 int main() {
   the_first_witnessed_start_is_independent_of_a_recovered_fill();
   residual_retry_needs_a_witnessed_end_and_continuous_low_dwell();
+  a_hidden_stop_starts_normal_supervision_after_a_fresh_low_dwell();
+  a_hidden_stop_cannot_bypass_the_idle_limit_or_bridge_a_second_gap();
   the_first_retry_keeps_interruption_grace_until_recovery();
   a_first_level_just_before_the_next_conversion_keeps_its_time();
   only_continuous_pressurized_filling_supports_recovery();

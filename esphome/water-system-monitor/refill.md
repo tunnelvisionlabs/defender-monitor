@@ -131,6 +131,12 @@ must supply its own pressure, level gain, and endpoint observations. A steady
 pressure alone cannot restore running, clear an alarm, or prove completion. The
 startup count stays unchanged.
 
+If a gap hides the end of a fill recognized without a startup trace, the monitor
+waits for a fresh low return and continuous low pressure for two seconds.
+Residual pressure such as 7 psi can then establish idle and arm a retry. The
+endpoint stays unknown and normal start grace applies. A cold boot at residual
+pressure alone cannot establish that a fill took place.
+
 After a power cycle, low water at confirmed idle starts a fresh 120 s watch.
 Time without power never counts toward an alarm. A full idle baseline can
 establish clear supervision without dating a refill. The monitor needs no clock
