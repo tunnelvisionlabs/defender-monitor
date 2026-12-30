@@ -152,6 +152,61 @@ static void an_attempt_keeps_its_full_settings_through_the_endpoint() {
   }
 }
 
+static void a_pressure_gap_does_not_apply_edits_until_the_next_attempt() {
+  for (bool during : {false, true}) {
+    for (bool direct : {false, true}) {
+      CycleFake f;
+      f.idle();
+      f.observe(94);
+      f.start();
+      f.engage();
+      f.run();
+      auto edit_for_retry = [&] {
+        if (direct) edit(f.cycle.tolerance, 5);
+        else edit(f.cycle.full, 98);
+        f.pressure.settings().shutdown_threshold = 65;
+        f.pressure.settings().idle = 10;
+      };
+      if (!during) edit_for_retry();
+      f.sample(NAN);
+      for (int i = 0; i <= 10; ++i) {
+        f.hold(40, 3000);
+        f.observe(94.5 + 0.15 * i);
+        if (during && i == 3) edit_for_retry();
+        // The edit cannot restart the 21 s of fresh level evidence.
+        if (i == 7) assert(f.result().recovered && f.result().state == OperatingState::Running);
+      }
+      assert(f.diag.attempt() == 1 && f.cycle.high_gallons() == 97);
+      assert(f.cycle.attempt_full() == 100 && f.cycle.attempt_tolerance() == 3);
+      if (!direct) {
+        f.sample(60, 50, 96);
+        assert(f.result().endpoint_ms == f.now && f.result().outcome == RefillOutcome::Interrupted);
+      }
+      f.sample(15);
+      const auto &watch = f.watch.result();
+      assert(f.result().outcome == RefillOutcome::Interrupted && watch.remaining_s == 20);
+      f.hold(7, 20000);
+      assert(watch.overdue == true && watch.reason == RefillReason::StoppedBeforeFull);
+
+      f.start();
+      assert(f.diag.attempt() == 2 && f.cycle.high_gallons() == 95);
+      f.engage();
+      f.run();
+      f.observe(96);
+      f.hold(40, 5950);
+      f.sample(60, 50, 96);
+      assert(!f.result().endpoint_ms && f.result().state == OperatingState::Running);
+      f.sample(65);
+      assert(f.result().endpoint_ms == f.now && f.result().outcome == RefillOutcome::Completed);
+      f.sample(15);
+      assert(f.result().state == OperatingState::WaitingForFlush);
+      f.sample(10);
+      assert(f.result().state == OperatingState::Idle);
+      clear(f);
+    }
+  }
+}
+
 static void an_endpoint_without_valid_supervision_cannot_clear_a_latched_alarm() {
   CycleFake f;
   edit(f.watch.start_grace, 1);
@@ -245,6 +300,7 @@ int main() {
   interruption_grace_is_captured_at_the_low_return();
   an_unset_or_overlapping_start_cannot_establish_supervision();
   an_attempt_keeps_its_full_settings_through_the_endpoint();
+  a_pressure_gap_does_not_apply_edits_until_the_next_attempt();
   an_endpoint_without_valid_supervision_cannot_clear_a_latched_alarm();
   calibration_edits_cannot_reuse_high_evidence_or_arm_from_an_old_distance();
   verified_idle_allows_quiet_zero_and_measured_draw_through_a_request();

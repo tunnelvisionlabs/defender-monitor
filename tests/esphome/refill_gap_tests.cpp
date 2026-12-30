@@ -132,6 +132,85 @@ static void filling(CycleFake &f) {
   expect(f, Reason::None);
 }
 
+static void fresh_filling_after_a_pressure_gap_can_complete_without_a_false_alarm() {
+  for (bool failed_conversion : {false, true}) {
+    CycleFake f;
+    begin_watch(f);
+    f.start();
+    f.engage();
+    f.run();
+    expect(f, Reason::None);
+    if (failed_conversion) f.sample(NAN);
+    else f.sample(40, 151);
+    expect(f, Reason::Unknown, NAN, false);
+
+    // More than 19 minutes of new evidence at 3 gal/min. The final
+    // three reports are 97.05, 97.20, and 97.35 gal, all after the gap.
+    for (int i = 0; i <= 388; ++i) {
+      f.hold(40, 3000);
+      f.observe(39 + 0.15 * i);
+      if (i >= 20) {
+        assert(f.result().state == water_monitor::OperatingState::Running);
+        expect(f, Reason::None);
+      }
+    }
+    assert(f.diag.attempt() == 1);
+    f.hold(40, 2950);
+    f.sample(60, 50, 97.35);
+    const auto stop = f.now;
+    assert(f.result().outcome == Outcome::Completed && f.result().endpoint_ms == stop);
+    f.idle();
+    for (int minute = 0; minute <= 2; ++minute) {
+      if (minute) f.hold(0, 60000);
+      f.observe(97.35);
+      const auto &r = f.watch.result();
+      assert(f.cycle.off() && r.requested == false && r.overdue == false);
+      assert(r.reason == Reason::None && std::isnan(r.remaining_s));
+      assert(f.result().outcome == Outcome::Completed && f.result().endpoint_ms == stop);
+    }
+  }
+}
+
+static void pressure_alone_after_a_gap_cannot_clear_a_latched_alarm() {
+  CycleFake f;
+  begin_watch(f);
+  f.hold(0, 120000);
+  f.start();
+  f.engage();
+  f.hold(40, 9950);  // Confirmed running but just short of 15 s from the rise.
+  assert(f.result().sustained);
+  expect(f, Reason::FailedToStart, 0);
+  f.sample(NAN);
+  for (int i = 0; i < 20; ++i) {
+    f.hold(40, 3000);
+    f.observe(39);
+    expect(f, Reason::FailedToStart, 0, false);
+  }
+}
+
+static void a_pre_gap_high_pair_cannot_corroborate_a_lone_high_at_shutdown() {
+  CycleFake f;
+  filling(f);
+  f.observe(97);
+  f.hold(40, 6000);
+  f.observe(97);
+  // Both high reports are within 90 s of the eventual stop. A draw
+  // followed by fresh filling must use only the post-gap observations.
+  for (int i = 1; i <= 9; ++i) {
+    f.hold(40, 3000);
+    f.observe(97 - 0.10 * i);
+  }
+  f.sample(NAN);
+  for (int i = 1; i < 15; ++i) {
+    f.hold(40, 3000);
+    f.observe(96.1 + 0.06 * i);
+  }
+  assert(f.result().state == water_monitor::OperatingState::Running);
+  f.hold(40, 2950);
+  f.sample(60, 50, 97);
+  assert(f.result().endpoint_ms == f.now && f.result().outcome == Outcome::Unknown);
+}
+
 static void an_unobserved_stop_above_start_gets_a_fresh_normal_watch() {
   for (bool pressure : {false, true}) {
     CycleFake f;
@@ -184,6 +263,9 @@ int main() {
   a_sensor_gap_alone_pauses_the_watch_at_45_seconds();
   a_new_interruption_shortens_the_wait_and_seven_seconds_survive_a_gap();
   retries_and_lost_inputs_preserve_the_original_alarm_until_recovery();
+  fresh_filling_after_a_pressure_gap_can_complete_without_a_false_alarm();
+  pressure_alone_after_a_gap_cannot_clear_a_latched_alarm();
+  a_pre_gap_high_pair_cannot_corroborate_a_lone_high_at_shutdown();
   an_unobserved_stop_above_start_gets_a_fresh_normal_watch();
   interruption_requires_the_stop_and_low_to_be_on_the_same_side_of_the_gap();
   std::puts("Refill gap scenarios passed");

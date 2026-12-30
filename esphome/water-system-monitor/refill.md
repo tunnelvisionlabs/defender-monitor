@@ -26,7 +26,10 @@ support alone preserves witnessed pressure progress.
 Set **Defender Full Volume** to the normal stop volume in US gallons (0–10,000,
 initially 0 for unset). **Defender Full Tolerance** allows a shortfall of 0–100
 gal, initially 3. Both use 0.1 gal steps. Valid edits persist locally and apply
-to the next attempt. Full must exceed tolerance.
+to the next attempt. A pressure gap during a numbered attempt preserves its
+original full, tolerance, and pressure settings through the endpoint, even if
+new observations are needed to confirm filling again. Full must exceed
+tolerance.
 
 With full set to 100 and tolerance to 3, two reports at or above 97 gal at least
 6 s apart establish completion. This avoids counting adjacent reports that share
@@ -35,6 +38,11 @@ at least 6 s earlier indicates interruption. A lone final high leaves the result
 unknown. The monitor uses the newest report per elapsed second since engagement
 over the last 90 s, requires a report within 6 s of shutdown, and discards
 earlier evidence on level loss or recalibration.
+
+When filling is confirmed again after a gap on the same attempt, the original
+pressure detector still supplies shutdown and flush timing. The last level
+establishing renewed filling can arrive up to and including the shutdown
+trigger. Later reports cannot establish or revise that endpoint.
 
 ## Power restored during a fill
 
@@ -116,6 +124,12 @@ observations return. An established request stays on. A latched alarm keeps its
 cause and zero countdown. If a fill was active without a deadline and returns
 off after a gap, a fresh normal watch begins. Only a newly supported premature
 stop and low return can establish interruption grace.
+
+If a pressure gap breaks a confirmed run, the monitor can recognize ongoing
+filling again from the same 20–45 s rise test used after boot. The new interval
+must supply its own pressure, level gain, and endpoint observations. A steady
+pressure alone cannot restore running, clear an alarm, or prove completion. The
+startup count stays unchanged.
 
 After a power cycle, low water at confirmed idle starts a fresh 120 s watch.
 Time without power never counts toward an alarm. A full idle baseline can

@@ -83,6 +83,9 @@ class PressureLoop {
   // Edit on the sampler loop. Each new rise freezes its own settings.
   PressureSettings &settings() { return settings_; }
   const PressureSettings &settings() const { return settings_; }
+  // Frozen at the last witnessed rise. Read on the sampler loop only
+  // for a nonzero startup number, including after a pressure gap.
+  const PressureSettings &attempt_settings() const { return attempt_; }
 
   // Check the just-sampled conversion against the current attempt's frozen
   // shutdown limit. Invalid pressure cannot establish a low return.
