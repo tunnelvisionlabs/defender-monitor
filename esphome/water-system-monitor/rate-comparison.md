@@ -6,7 +6,7 @@ slowed, the hybrid took about 70 seconds to track the new rate. The
 [monitor's primary estimate](tank-rates.md) took about 36 seconds. The two
 alternative rates run only in the host comparison. They have no effect on
 entities or alarms. The comparison uses the monitor's
-[Time to Empty](reserve.md) calculation for each candidate.
+[reserve forecasts](reserve.md) for each candidate.
 
 ## Reproduce the comparison
 
@@ -127,7 +127,8 @@ loss while running. In verified idle it models a start at 40 gal and credits 3
 gal/min only after that point. The no-refill clock divides by supported
 household demand, including assumed production exactly once during a run. Both
 the balance and production allowances are 0.30 gal/min. The
-[offline equations](../../tests/esphome/rate_forecast.h) cover these scenarios.
+[offline fixture](../../tests/esphome/rate_forecast.h) supplies these settings
+to the [device calculations](reserve_forecast.h).
 
 Each clock has its own 15-tick test. Finite answers must be within 15% of
 reference minutes. Otherwise the status must match and minutes must be absent.

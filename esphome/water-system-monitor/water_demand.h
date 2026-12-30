@@ -68,6 +68,7 @@ class WaterDemand {
   const RateMonitor &rates() const { return rates_; }
   const DemandResult &result() const { return result_; }
   double production_gpm() const { return production_.value(); }
+  double uncertainty_gpm() const { return uncertainty_.value(); }
 
   template<typename Sensor, typename Binary>
   void publish(Sensor &demand, Binary &assumed) const {

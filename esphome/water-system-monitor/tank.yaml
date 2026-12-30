@@ -41,6 +41,8 @@ esphome:
                                     *id(defender_rate_evidence));
             monitor.publish(*id(estimated_water_demand), *id(defender_production_assumed));
             forecast.primary().publish(*id(defender_time_to_empty), *id(defender_forecast_status));
+            forecast.without_refill().publish(*id(defender_time_to_empty_without_refill),
+                                              *id(defender_forecast_status_without_refill));
           }
   on_boot:
     - priority: 700
@@ -281,6 +283,11 @@ binary_sensor:
 
 text_sensor:
   - platform: template
+    id: defender_forecast_status_without_refill
+    name: Defender Forecast Status Without Refill
+    update_interval: never
+
+  - platform: template
     id: defender_forecast_status
     name: Defender Forecast Status
     update_interval: never
@@ -321,6 +328,14 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: defender_time_to_empty_without_refill
+    name: Defender Time to Empty Without Refill
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 3
+    update_interval: never
+
   - platform: template
     id: defender_time_to_empty
     name: Defender Time to Empty

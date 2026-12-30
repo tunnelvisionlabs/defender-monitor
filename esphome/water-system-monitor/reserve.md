@@ -53,3 +53,40 @@ shutdown pause, a flush, an interruption, or an overdue refill can still give a
 duration from a supported draw. The same applies to a rate spanning a pressure
 transition or an unresolved idle history. For example, a failed refill at 60 gal
 and 5 gal/min gives 12 minutes. A prior filling trend ends at shutdown.
+
+## Time to empty without refill
+
+Read **Defender Time to Empty Without Refill** with **Defender Forecast Status
+Without Refill**. This duration assumes all production stops now and household
+use continues. It never assumes a future start.
+
+When the unit is off, a measured draw from that off interval supplies the
+consumption rate. This includes an ordinary pending start and a confirmed low
+return after the refill is overdue. Even 0.10 gal/min counts. At 60 gal that
+gives 600 minutes. A negative off-state rate cannot establish demand.
+
+During a confirmed run the monitor uses
+[Estimated Water Demand](tank-rates.md#estimated-water-demand) before the
+display's zero allowance. For example, a tank gaining 1 gal/min with assumed
+production of 3 gal/min still supplies 2 gal/min to the household. The primary
+forecast shows no projected depletion, while 60 gal would last 30 minutes
+without refill. Production is an assumption and a change in actual output can
+change this estimate.
+
+| Status                   | Meaning                                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `depleting`              | Minutes equal available gallons divided by supported positive consumption.                                  |
+| `empty`                  | Zero usable gallons and zero minutes.                                                                       |
+| `no_projected_depletion` | The supported draw or inferred demand is zero.                                                              |
+| `approximately_balanced` | A nonzero running residual lies within the larger of production uncertainty and forecast balance tolerance. |
+| `demand_uncertain`       | Consumption is unsupported, including a negative residual beyond production uncertainty.                    |
+| `no_recent_level_change` | Quiet idle has no measured rate.                                                                            |
+| `establishing_estimate`  | The current interval needs more evidence.                                                                   |
+| `source_unavailable`     | A required input is missing.                                                                                |
+
+Only `depleting` and `empty` have a duration. During startup, a retry,
+interruption grace, a shutdown pause, or a flush, the primary forecast can still
+show minutes while consumption is uncertain. A rate spanning a transition cannot
+supply this second duration. Running demand needs a fit beginning at or after
+engagement on the current attempt. An unresolved off-state history also leaves
+demand uncertain.

@@ -125,11 +125,71 @@ static void a_recovered_fill_loses_its_trend_at_the_shutdown_trigger() {
   expect(forecast.primary(), "establishing_estimate");
 }
 
+static Forecast without_refill(ReserveInput in, double uncertainty = 0.30) {
+  const auto demand = estimate_demand(in.rate, in.phase, in.progress, in.production_gpm, uncertainty);
+  return forecast_without_refill(in, demand, uncertainty);
+}
+
+static void a_direct_draw_needs_off_only_evidence_but_no_production_settings() {
+  for (auto progress : {Progress::Clear, Progress::Pending, Progress::Overdue}) {
+    auto in = draw(60, 0.10, Phase::Off, progress);
+    in.production_gpm = in.balance_gpm = NAN;
+    in.interrupted = progress == Progress::Overdue;
+    expect(without_refill(in, NAN), "depleting", 600);
+    in.rate.gpm = 0;
+    expect(without_refill(in, NAN), "no_projected_depletion");
+    in.rate.gpm = -0.01;
+    expect(without_refill(in, NAN), "demand_uncertain");
+  }
+  for (auto progress : {Progress::InterruptionGrace, Progress::Unverified})
+    expect(without_refill(draw(60, 2, Phase::Off, progress)), "demand_uncertain");
+}
+
+static void running_residuals_distinguish_balance_from_zero_and_implausible_demand() {
+  auto running = [](double q) { return draw(60, q, Phase::Running, Progress::Unverified); };
+  expect(without_refill(running(1)), "depleting", 15);
+  expect(without_refill(running(-1)), "depleting", 30);
+  expect(without_refill(running(-3)), "no_projected_depletion");
+  for (double q : {-3.30, -2.70}) expect(without_refill(running(q)), "approximately_balanced");
+  expect(without_refill(running(-3.31)), "demand_uncertain");
+  expect(without_refill(running(-2.69)), "depleting", 60 / 0.31);
+  expect(without_refill(running(-3.11), 0.1), "demand_uncertain");
+  auto small = running(-2.8);
+  expect(without_refill(small, 0.1), "approximately_balanced");
+  small.balance_gpm = 0.1;
+  expect(without_refill(small), "approximately_balanced");
+  expect(without_refill(small, 0.1), "depleting", 300);
+  expect(without_refill(small, NAN), "source_unavailable");
+  small.production_gpm = NAN;
+  expect(without_refill(small), "source_unavailable");
+}
+
+static void transitions_withhold_consumption_until_the_fit_belongs_to_this_attempt() {
+  for (auto phase : {Phase::Starting, Phase::Engaged, Phase::Failed, Phase::Recovered, Phase::Shutdown}) {
+    auto in = draw(60, 4, phase);
+    expect(without_refill(in), "demand_uncertain");
+    in.rate = {NAN, NAN, NAN, RateMethod::None, RateEvidence::Collecting};
+    expect(without_refill(in), "demand_uncertain");
+  }
+  auto in = draw(60, 4, Phase::Running);
+  in.rate.evidence = RateEvidence::CrossesTransition;
+  expect(without_refill(in), "demand_uncertain");
+  in.rate = {NAN, NAN, NAN, RateMethod::None, RateEvidence::Collecting};
+  expect(without_refill(in), "establishing_estimate");
+  in.phase = Phase::Unknown;
+  expect(without_refill(in), "source_unavailable");
+  in.gallons = 0;
+  expect(without_refill(in), "empty", 0);
+}
+
 int main() {
   pending_uses_delay_even_after_a_level_correction_and_can_empty_before_start();
   only_running_or_an_expected_start_can_supply_balance();
   a_supported_draw_survives_uncertain_history_without_a_future_refill();
   a_lost_source_clears_native_minutes_and_expiry_cannot_revive_them();
   a_recovered_fill_loses_its_trend_at_the_shutdown_trigger();
+  a_direct_draw_needs_off_only_evidence_but_no_production_settings();
+  running_residuals_distinguish_balance_from_zero_and_implausible_demand();
+  transitions_withhold_consumption_until_the_fit_belongs_to_this_attempt();
   std::puts("Reserve forecast scenarios passed");
 }

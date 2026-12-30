@@ -87,9 +87,10 @@ ended early. Set the start volume below the observed float variation to enable
 request and overdue monitoring. Home Assistant supplies optional UTC time for
 verified completions. Supervision also works without a client.
 
-[Defender Time to Empty](water-system-monitor/reserve.md) pairs a duration with
-the assumption behind it. A supported draw can still give a forecast when there
-is no basis for expecting another refill.
+The [water reserve forecasts](water-system-monitor/reserve.md) show how long the
+available gallons would last with expected operation and without further
+production. Each estimate has its own status. A filling tank can still have a
+finite reserve without refill.
 
 ### Estimated TDS
 

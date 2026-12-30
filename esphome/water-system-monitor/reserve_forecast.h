@@ -37,15 +37,21 @@ struct ReserveInput {
            rate.evidence != RateEvidence::PhaseUnknown &&
            rate.evidence != RateEvidence::SourceUnavailable;
   }
+
+  // Verified empty takes precedence even when pressure has been lost.
+  std::optional<Forecast> common_result() const {
+    if (gallons == 0) return Forecast{"empty", 0};
+    if (!supported()) return Forecast{};
+    if (rate.evidence == RateEvidence::QuietIdle) return Forecast{"no_recent_level_change"};
+    return std::nullopt;
+  }
 };
 
 // Delay is an assumption in seconds from each evaluation. It never
 // advances a refill deadline or changes the measured discharge.
 inline Forecast forecast_reserve(const ReserveInput &in, double start_gal, double delay_s) {
   const double v = in.gallons, q = in.rate.gpm, band = in.balance_gpm;
-  if (v == 0) return {"empty", 0};
-  if (!in.supported()) return {};
-  if (in.rate.evidence == RateEvidence::QuietIdle) return {"no_recent_level_change"};
+  if (auto result = in.common_result()) return *result;
   if (!in.rate.measured() || !std::isfinite(q)) return {"establishing_estimate"};
 
   const auto balanced = [band](double flow) {
@@ -83,6 +89,34 @@ inline Forecast forecast_reserve(const ReserveInput &in, double start_gal, doubl
   return {"expected_refill", wait + (v - q * wait) / loss};
 }
 
+// Estimate time at the current household draw if production stopped now.
+// Supply the demand result and uncertainty in US gal/min from the same
+// evaluation. Its running residual already includes production once.
+inline Forecast forecast_without_refill(const ReserveInput &in, const DemandResult &demand,
+                                        double uncertainty_gpm) {
+  if (auto result = in.common_result()) return *result;
+  const bool off = in.phase == RatePhase::Off;
+  constexpr Forecast uncertain{"demand_uncertain"};
+  if ((!off && in.phase != RatePhase::Running) ||
+      in.rate.evidence == RateEvidence::CrossesTransition ||
+      in.progress == RefillProgress::InterruptionGrace ||
+      (off && in.progress == RefillProgress::Unverified) ||
+      (in.interrupted && in.progress != RefillProgress::Overdue)) return uncertain;
+  if (!in.rate.measured() || !std::isfinite(in.rate.gpm)) return {"establishing_estimate"};
+
+  // Use the signed residual before the demand display's zero allowance.
+  // A larger balance band cannot legitimize an implausible negative draw.
+  const double draw = off ? in.rate.gpm : demand.inferred_gpm;
+  if (!off && (!std::isfinite(draw) || !(in.production_gpm > 0) ||
+               !std::isfinite(in.production_gpm) || !(uncertainty_gpm >= 0 && uncertainty_gpm <= 1) ||
+               !(in.balance_gpm >= 0 && in.balance_gpm <= 1))) return {};
+  if (draw < (off ? 0 : -uncertainty_gpm)) return uncertain;
+  if (draw == 0) return {"no_projected_depletion"};
+  if (!off && std::abs(draw) <= std::max(uncertainty_gpm, in.balance_gpm))
+    return {"approximately_balanced"};
+  return {"depleting", in.gallons / draw};
+}
+
 class ReserveForecast {
  public:
   CalibrationNumber delay{15, 0, 600, 1}, balance{0.30f, 0, 1, 20};
@@ -103,14 +137,16 @@ class ReserveForecast {
     const ReserveInput in{level.available_gallons, demand.rates().result(), phase, progress,
                           demand.production_gpm(), band_, interrupted};
     primary_ = forecast_reserve(in, start_, delay_s_);
+    without_refill_ = forecast_without_refill(in, demand.result(), demand.uncertainty_gpm());
     return true;
   }
 
   // Borrow until the next poll.
   const Forecast &primary() const { return primary_; }
+  const Forecast &without_refill() const { return without_refill_; }
 
  private:
-  Forecast primary_;
+  Forecast primary_, without_refill_;
   double delay_s_ = NAN, band_ = NAN, start_ = NAN;
   bool interrupted_ = false;
 };
