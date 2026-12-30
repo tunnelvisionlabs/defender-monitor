@@ -16,7 +16,7 @@ foreach(suite IN ITEMS demand_phase distance_rate forecast_burst forecast_demand
                        radar_availability radar_averaging radar_fallback radar_reporting radar_trace
                        rate_comparison rate_forecast rate_phase rate_radar
                        refill_cycle refill_gap refill_history refill_levels refill_missed
-                       refill_reporting refill_settings refill_watch
+                       refill_reporting refill_settings refill_timing refill_watch
                        reporting_gate reserve_forecast tank_radar tank_rate tank_volume water_demand)
     add_executable(${suite}_tests ${suite}_tests.cpp)
     target_compile_features(${suite}_tests PRIVATE cxx_std_17)
@@ -39,5 +39,6 @@ target_include_directories(refill_history_tests SYSTEM PRIVATE "${ARDUINOJSON_IN
 target_include_directories(refill_missed_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(refill_reporting_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(refill_settings_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(refill_timing_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(refill_watch_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(reserve_forecast_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")

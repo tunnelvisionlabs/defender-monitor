@@ -3,7 +3,6 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include <algorithm>
 #include <cassert>
 #include <cstdio>
 
@@ -108,7 +107,7 @@ static void a_two_step_shutdown_freezes_only_levels_observed_through_the_trigger
     // The earliest final report is exactly 6 s after the first high.
     // Only the full 40 -> 49 -> 56 sequence supplies the 10 psi rise.
     f.hold(40, 3000);
-    const auto step = f.now + 50, stop = step + 50;
+    const auto stop = f.now + 100;
     if (offset == -50) f.observe(97.35);
     if (offset == 0) f.sample(49, 50, 97.35);
     else f.sample(49);
@@ -119,14 +118,7 @@ static void a_two_step_shutdown_freezes_only_levels_observed_through_the_trigger
     if (offset < 49) {
       f.sample(56, static_cast<uint32_t>(stop - f.now));
     } else {
-      // Both callbacks ran before the same loop pass. Preserve their
-      // independent timestamps, even when the level arrived 1 ms later.
-      const auto reading = f.pressure.update(0.48f + 0.0192f * 56, static_cast<uint32_t>(stop));
-      f.diag.update(f.pressure, reading, stop);
-      f.level.observed_at_ms = f.level.moved_at_ms = step + offset;
-      f.level.available_gallons = f.level.relative_gallons = 97.35;
-      f.now = std::max(stop, *f.level.observed_at_ms);
-      f.update();
+      f.sample(56, 50, 97.35, offset - 50);
     }
     assert(f.diag.phase() == water_monitor::PressureDiagnostics::Phase::Pause);
     if (offset == 51) {
