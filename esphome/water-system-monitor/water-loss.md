@@ -75,8 +75,12 @@ clock corrections and client disconnects.
 After at least two hours the monitor checks the most recent two hours first. A
 range within one radar millimetre supports zero, even after an earlier decline.
 The one-millimetre volume equals Tank Volume per Inch divided by 25.4. For
-example, at 2.794 gal/in that is 0.110 gal. A smaller change can be
-indistinguishable from a flat level.
+example, at 2.794 gal/in that is 0.110 gal. Snapshots store five decimal places
+in gallons. The flat-level test rounds the one-millimetre limit up to that
+precision because rounding the two levels separately can widen their recorded
+difference. At 2.7888 gal/in, a one-millimetre change can appear as 0.10979 or
+0.10980 gal. Both qualify for zero, while 0.10981 gal does not. This allowance
+applies only to the flat-level test.
 
 Otherwise the total decline must reach 0.30 gal, with at least two decreases
 separated by 30 minutes or more. After a confirmed zero both decreases must

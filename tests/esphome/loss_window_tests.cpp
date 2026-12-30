@@ -154,6 +154,27 @@ static void zero_uses_the_calibrated_range_and_the_snapshot_before_the_cutoff() 
   assert(window.minutes() == 7300 / 60.0);
 }
 
+static void a_one_mm_span_is_flat_regardless_of_endpoint_rounding() {
+  auto flat = [](double gallons_per_mm, double high, double low) {
+    LossWindow window;
+    for (int k = 0; k < 24; ++k)
+      window.observe(k * 300000, k % 2 ? low : high, gallons_per_mm);
+    const auto result = window.observe(7200000, high, gallons_per_mm);
+    return result && result->gph == 0;
+  };
+  // One mm is 10979.53 or 10000.39 snapshot units respectively.
+  // Exercise both rounding directions, including a scale where rounding
+  // the resolution to the nearest unit would still reject some pairs.
+  for (double scale : {2.7888, 2.5401}) {
+    const double increment = scale / 25.4;
+    for (int height = 600; height < 730; ++height)
+      assert(flat(increment, height * increment, (height - 1) * increment));
+    const double limit = scale == 2.7888 ? 0.10980 : 0.10001;
+    assert(flat(increment, 80, 80 - limit));
+    assert(!flat(increment, 80, 80 - limit - 0.00001));
+  }
+}
+
 static void renewed_loss_needs_both_decreases_after_the_last_zero_confirmation() {
   LossWindow window;
   for (int k = 0; k <= 62; ++k) {
@@ -180,6 +201,7 @@ int main() {
   draws_and_refills_interrupt_against_either_snapshot_even_between_ticks();
   two_separated_decreases_and_a_positive_slope_are_required();
   zero_uses_the_calibrated_range_and_the_snapshot_before_the_cutoff();
+  a_one_mm_span_is_flat_regardless_of_endpoint_rounding();
   renewed_loss_needs_both_decreases_after_the_last_zero_confirmation();
   std::puts("Quiet loss window scenarios passed");
 }

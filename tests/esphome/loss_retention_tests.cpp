@@ -20,8 +20,9 @@ struct Installation : CycleFake {
   Entity<bool> active;
   Entity<float> window, rate, age;
 
-  explicit Installation(LossStoreFake &storage) : CycleFake(80, 3), store(storage) {
-    TemplateNumberFake empty{1500}, scale{2.794f};
+  explicit Installation(LossStoreFake &storage, float empty_mm = 1500, float gallons_per_inch = 2.794f)
+      : CycleFake(80, 3), store(storage) {
+    TemplateNumberFake empty{empty_mm}, scale{gallons_per_inch};
     tank.restore(empty, scale);
     history.restore(store, tank);
   }
@@ -29,10 +30,16 @@ struct Installation : CycleFake {
   // One filtered distance at the end of the interval. Pressure and both
   // pairs of local entities continue updating even with no client.
   void advance(unsigned ms, float psi, std::optional<double> gallons = {}) {
+    std::optional<float> metres;
+    if (gallons) metres = (tank.empty_mm() - *gallons / tank.level().gallons_per_mm) / 1000;
+    advance_radar(ms, psi, metres);
+  }
+
+  void advance_radar(unsigned ms, float psi, std::optional<float> metres) {
     assert(ms && ms % 50 == 0);
     for (; ms; ms -= 50) {
-      if (ms == 50 && gallons) {
-        tank.observe((1500 - *gallons / 0.11) / 1000, now + 50, false);
+      if (ms == 50 && metres) {
+        tank.observe(*metres, now + 50, false);
         level = tank.level();
       }
       sample(psi);
@@ -149,8 +156,33 @@ static void a_confirmed_zero_survives_refill_restart_and_an_isolated_step() {
   reboot.expect(125, 0.222f, 0);
 }
 
+static void a_quiet_tail_within_one_radar_increment_replaces_a_held_loss_with_zero() {
+  for (int spread : {1, 2}) {
+    LossStoreFake store;
+    Installation m(store, 1129, 2.7888f);
+    m.advance_radar(3000, 0, 0.401f);
+    m.advance_radar(6000, 0, 0.401f);
+    for (int minute = 1; minute <= 120; ++minute)
+      m.advance_radar(60000, 0, (401 + minute / 20) / 1000.0f);
+    m.expect(120, 0.326f, 0);
+
+    // A draw starts a new window. At 421 and 422 mm the five-decimal
+    // snapshots differ by 0.10980 gal, just above the exact one-mm volume.
+    m.advance_radar(50, 0, 0.421f);
+    m.expect(0, 0.326f, 0);
+    for (int minute = 1; minute <= 120; ++minute) {
+      const int mm = (minute / 5) % 2 ? 421 + spread : 421;
+      m.advance_radar(60000, 0, mm / 1000.0f);
+      if (minute == 119) m.expect(115, 0.326f, 119);
+    }
+    if (spread == 1) m.expect(120, 0, 0);
+    else m.expect(120, 0.326f, 120);
+  }
+}
+
 int main() {
   a_draw_and_refill_hold_only_confirmed_loss_and_never_refresh_age();
   a_confirmed_zero_survives_refill_restart_and_an_isolated_step();
+  a_quiet_tail_within_one_radar_increment_replaces_a_held_loss_with_zero();
   std::puts("Sustained loss retention scenarios passed");
 }

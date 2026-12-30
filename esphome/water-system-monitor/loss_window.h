@@ -75,7 +75,13 @@ class LossWindow {
       low = std::min(low, points_[i].value);
       high = std::max(high, points_[i].value);
     }
-    if ((high - low) / 100000.0 <= resolution_) {
+    // Independently rounded endpoints one mm apart can differ by
+    // either the floor or the ceiling of that span in snapshot units.
+    // Recover the 0.0001 gal/in setting first so an exact multiple of
+    // 0.00001 gal never gains a tick from binary division noise.
+    const double scale_steps = std::round(resolution_ * 254000);
+    const double flat_limit = std::ceil(scale_steps * 100000 / 254000);
+    if (high - low <= flat_limit) {
       const double hours = (now_ms - points_[tail].ms) / 3600000.0;
       if (!zero_ms_) discard(tail);
       zero_ms_ = now_ms;
