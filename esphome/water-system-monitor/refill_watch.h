@@ -79,10 +79,11 @@ class RefillWatch {
     // turn that request into an overdue refill above the start level.
     if (valid) {
       // Recovery and shutdown can share a pass, so we may never see
-      // InProgress. Retire only the hidden-stop fallback on that conversion.
-      // A cached endpoint cannot account for a later break in support.
-      if (run.recovered && run.endpoint_ms == sampled && sampled != last_pressure_)
-        watch_after_gap_ = false;
+      // InProgress. Establish the request and retire the hidden-stop
+      // fallback once, without erasing an earlier deadline or alarm.
+      if (run.recovered && run.endpoint_ms == sampled && sampled != last_pressure_ &&
+          run.outcome != RefillOutcome::Completed && !due_ && !latched_)
+        resolve(true);
       stop_pending_ = run.state == OperatingState::Running ||
                       (run.outcome == RefillOutcome::Interrupted && !cycle.off());
     }

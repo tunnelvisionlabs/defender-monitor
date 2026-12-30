@@ -54,6 +54,13 @@ over 150 ms, invalid input, and setting changes restart the candidate. Once
 recognized, the same shutdown and rebound checks apply, and a direct low return
 can end the fill. A gap cannot establish a stop.
 
+Both at boot and after a pressure gap, a level measured while pressure is still
+above 20 psi can confirm filling even if the next pressure drop reaches the
+monitor in the same pass. A level first measured at or after the drop to 20 psi
+or below cannot establish that earlier fill. With the default settings, a drop
+to 18 psi ends the high-pressure interval and a subsequent return to 7 psi marks
+the stop.
+
 This path creates no startup count, capture, or engagement time. Pressure Phase
 can remain unknown while the combined state shows running. Demand still requires
 witnessed production evidence. Two fresh high readings at least 6 s apart during
