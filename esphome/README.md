@@ -36,7 +36,7 @@ divider to be present. Both analog channels use single-ended measurements.
 - **Radar** averages every valid filtered frame in three-second windows above 20
   psi. Otherwise, a falling water level reports at the next check. Only small
   apparent refills are held. See the
-  [distance rules and frame rate action](water-system-monitor/radar-reporting.md).
+  [distance rules, frame rate, and paired trace actions](water-system-monitor/radar-reporting.md).
   Gallons, TDS, and other derived entities are outside the package.
 
 ## Private configuration

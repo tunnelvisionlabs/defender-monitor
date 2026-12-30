@@ -82,7 +82,9 @@ static void sustained_refill_uses_each_filtered_frame_in_the_final_five_seconds(
   // Same callback and observation sequence as the firmware. Feed frames at
   // 10 Hz so averaging only the one-second snapshots would give a wrong result.
   static RadarReportGate gate;
-  bench::Ld8001hReader reader([](float m, uint32_t at, bool gap) { gate.sample(m, at, gap); });
+  bench::Ld8001hReader reader([](const bench::RadarObservation &frame, uint32_t at, bool gap) {
+    gate.sample(frame.filtered_metres, at, gap);
+  });
   bench::RadarObservation obs;
   for (uint32_t t = 0; t <= 61000; t += 100) {
     // The final 50 samples include 45 readings at 802 mm and 5 at 807 mm.
@@ -115,7 +117,9 @@ static void returning_to_baseline_restarts_the_minute_even_between_checks() {
 
 static void stale_gap_between_decisions_restarts_the_minute() {
   static RadarReportGate gate;
-  bench::Ld8001hReader reader([](float m, uint32_t at, bool gap) { gate.sample(m, at, gap); });
+  bench::Ld8001hReader reader([](const bench::RadarObservation &frame, uint32_t at, bool gap) {
+    gate.sample(frame.filtered_metres, at, gap);
+  });
   bench::RadarObservation obs;
   for (uint32_t t = 0; t <= 121000; t += 1000) {
     // A new frame at exactly 3 s arrives before a NoData observation.
@@ -163,9 +167,9 @@ static void immediate_rules_win_when_the_average_is_due_even_across_wrap() {
 static void filling_reports_all_filtered_frames_once_per_three_seconds() {
   static RadarReportGate gate;
   static water_monitor::RadarFrameRate rate;
-  bench::Ld8001hReader reader([](float m, uint32_t at, bool gap) {
-    rate.frame(m);
-    gate.sample(m, at, gap);
+  bench::Ld8001hReader reader([](const bench::RadarObservation &frame, uint32_t at, bool gap) {
+    rate.frame(frame.filtered_metres);
+    gate.sample(frame.filtered_metres, at, gap);
   });
   bench::RadarObservation obs;
   const uint32_t start = std::numeric_limits<uint32_t>::max() - 1200;

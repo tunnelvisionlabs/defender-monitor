@@ -8,6 +8,10 @@
 
 namespace water_monitor {
 
+inline bool radar_high_pressure(float psi) {
+  return std::isfinite(psi) && psi > 20.0f;
+}
+
 // Count decoded frames, including repeated distances. No cached observations
 // or HA reporting decisions enter this measurement. Used on the UART loop.
 class RadarFrameRate {
@@ -95,7 +99,7 @@ class RadarReportGate {
     }
     const float mm = std::round(metres * 1000.0f);
     // Inlet pressure alone cannot distinguish production from a flush.
-    const bool filling = std::isfinite(psi) && psi > 20.0f;
+    const bool filling = radar_high_pressure(psi);
     if (filling != averaging_) {
       // A mode change discards the unfinished window. Do not let a ripple
       // during filling count toward the one-minute idle persistence check.

@@ -35,10 +35,11 @@ class Ld8001hReader {
  public:
   // Optional synchronous tap on the caller's loop. One callback per decoded
   // frame, including invalid distances (NaN), never for a cached observation.
-  // Arguments are filtered metres, monotonic arrival time in ms, and whether
-  // this is the first frame at boot or after the preceding frame went stale.
-  using FilteredSample = void (*)(float, uint32_t, bool);
-  explicit Ld8001hReader(FilteredSample on_sample = nullptr) : on_sample_(on_sample) {}
+  // Borrow both fields for the duration of the callback. The timestamp is
+  // the last byte's monotonic arrival time in ms. The flag marks boot or
+  // the first frame after the preceding frame went stale.
+  using FrameCallback = void (*)(const RadarObservation &, uint32_t, bool);
+  explicit Ld8001hReader(FrameCallback on_sample = nullptr) : on_sample_(on_sample) {}
 
   void feed(uint8_t byte, uint32_t now) {
     start(now);
@@ -134,7 +135,7 @@ class Ld8001hReader {
   void accept(RadarProtocol protocol, float raw, float filtered, uint32_t now) {
     latest_ = {protocol, valid_distance(raw), valid_distance(filtered)};
     if (on_sample_) {
-      on_sample_(latest_.filtered_metres, now, !have_sample_ || now - sample_at_ >= kStaleMs);
+      on_sample_(latest_, now, !have_sample_ || now - sample_at_ >= kStaleMs);
     }
     have_sample_ = true;
     sample_at_ = now;
@@ -217,7 +218,7 @@ class Ld8001hReader {
     accept(RadarProtocol::Modbus, NAN, millimetres / 1000.0f, now);
   }
 
-  FilteredSample on_sample_;
+  FrameCallback on_sample_;
   bool started_ = false;
   bool have_sample_ = false;
   bool published_ = false;
