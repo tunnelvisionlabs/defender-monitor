@@ -51,3 +51,42 @@ can remain unknown while the combined state shows running. Demand still requires
 witnessed production evidence. Two fresh high readings at least 6 s apart during
 confirmed idle can establish a full baseline without attributing a completion to
 a past cycle.
+
+## Requests and overdue refills
+
+Set **Defender Start Volume** just below the lowest level at which the float
+reliably starts a refill. Allow for observed variation. Use US gallons in 0.1
+steps, above zero and below full minus tolerance (maximum 10,000). The initial
+zero leaves supervision unconfigured. A change takes effect on the next filtered
+observation. **Defender Start Grace** defaults to 120 seconds and **Defender
+Interruption Grace** to 20 seconds. Both accept 1–3,600 whole seconds. Valid
+edits persist. Each timer keeps its original grace.
+
+**Defender Refill Requested** turns on at or below the start volume, even when
+the draw stops there. A slight rise cannot cancel the request. A refill can also
+start above that threshold. Sustained running confirmed on the current attempt
+for a cycle observed at least 15 seconds from the rise clears the alarm and
+keeps the request on until completion. After a break the monitor requires 15
+fresh seconds of supported running. A corroborated fill already underway at boot
+also establishes a request without a start deadline.
+
+**Defender Refill Overdue** can stay on while the operating state shows a retry
+starting. The first confirmed low return after a premature stop arms
+interruption grace, including above the start volume. A fault surge alone does
+not start that timer. The earliest deadline wins, with interruption taking
+precedence on a tie. A completion or sustained recovery at the deadline wins
+over expiry. A verified completion clears both flags.
+
+**Defender Refill Reason** shows `awaiting_start` during a normal wait,
+`failed_to_start` on its expiry, or `stopped_before_full` for a winning
+interruption timer or alarm. The alarm keeps its cause until resolved. `none`
+means no pending problem. `unknown` means insufficient evidence. **Defender Time
+Until Refill Overdue** counts supported seconds, rounded up. It shows zero while
+overdue and no value without a supported deadline. Losing a client does not
+pause the countdown. Losing sensor support pauses it and cannot clear an
+established request or alarm.
+
+At boot a partial tank above the start threshold can show idle with both flags
+unknown. Confirmed idle with two high observations can establish clear
+supervision only when there is no outstanding request. This enables
+[direct off-state demand and quiet zero](tank-rates.md).

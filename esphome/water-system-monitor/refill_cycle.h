@@ -55,8 +55,12 @@ class RefillCycle {
 
   // US gallons. Freeze the accepted threshold at the start of an attempt.
   double high_gallons() const {
-    return active_ ? high_ : threshold();
+    return active_ || (sample_ && result_.endpoint_ms == sample_) ? high_ : threshold();
   }
+
+  // A fault can mask the low return in the displayed operating state.
+  // A recovered shutdown uses its own frozen pressure settings.
+  bool off() const { return off_; }
 
   void update(uint64_t now, const PressureDiagnostics &diag, const PressureLoop &pressure,
               const TankLevel &level) {
@@ -99,6 +103,7 @@ class RefillCycle {
       if (result_.recovered && active_) abandon();
     }
     if (gap || !valid) {
+      off_ = false;
       if (active_) abandon();
       if (result_.recovered) recovered_flush_ = {};
       result_.state = State::Unknown;
@@ -243,6 +248,7 @@ class RefillCycle {
           result_.state = State::Unknown;
       }
     }
+    off_ = result_.recovered ? result_.state == State::Idle : diag.rate_phase() == RatePhase::Off;
     if (result_.outcome == Outcome::Interrupted && result_.state != State::Unknown)
       result_.state = State::Fault;
     if (result_.state != State::Idle) {
@@ -294,6 +300,7 @@ class RefillCycle {
   uint32_t attempt_ = 0;
   double high_ = NAN, last_full_ = 0, last_tolerance_ = 0;
   bool active_ = false, engaged_ = false, initial_ = true, candidate_ = false, previous_high_ = false;
+  bool off_ = false;
 };
 
 inline RefillCycle &refill_cycle() {

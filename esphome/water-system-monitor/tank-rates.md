@@ -34,9 +34,9 @@ needs its own evidence.
 With verified off-state history, a fresh nonnegative off-only fit gives direct
 demand, with the flag off and no production allowance. This includes an ordinary
 pending start or a latched overdue request after low return. Verified quiet idle
-can also show zero with the flag off. The package currently lacks refill
-supervision, so it withholds both off-state results. Tank Net Discharge remains
-available whenever the measured trend qualifies.
+can also show zero with the flag off. Set up [refill supervision](refill.md) to
+qualify these off-state results. Tank Net Discharge remains available whenever
+the measured trend qualifies.
 
 ## Reading the diagnostics
 
@@ -53,9 +53,8 @@ available whenever the measured trend qualifies.
 - The estimator also accepts a verified idle signal with no outstanding request
   or unresolved cycle. Only then can it show `quiet_idle`, a display zero
   without a window or age, after more than 120 s without movement or more than
-  30 s after a stopped draw whose points have all expired. The package currently
-  lacks refill supervision, so pressure alone leaves this signal unverified and
-  the display zero unavailable.
+  30 s after a stopped draw whose points have all expired. A partial tank
+  without verified refill history leaves this signal unverified.
 
 ## How the method is chosen
 

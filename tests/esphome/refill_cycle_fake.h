@@ -1,6 +1,6 @@
 #pragma once
 
-#include "refill_cycle.h"
+#include "refill_watch.h"
 #include "template_number_fake.h"
 
 #include <cmath>
@@ -14,17 +14,22 @@ struct CycleFake {
   water_monitor::PressureLoop pressure;
   water_monitor::TankLevel level;
   water_monitor::RefillCycle cycle;
+  water_monitor::RefillWatch watch;
 
   explicit CycleFake(float full = 100, float tolerance = 3) {
     diag.begin(1, now);
-    TemplateNumberFake f{full}, t{tolerance};
+    TemplateNumberFake f{full}, t{tolerance}, start{40};
     cycle.full.restore(f);
     cycle.tolerance.restore(t);
+    watch.start.restore(start);
     level.gallons_per_mm = 0.1;
   }
 
   decltype(auto) result() const { return cycle.result(); }
-  void update() { cycle.update(now, diag, pressure, level); }
+  void update() {
+    cycle.update(now, diag, pressure, level);
+    watch.update(now, diag, cycle, level);
+  }
 
   void observe(double gallons) {
     if (!std::isfinite(gallons)) {

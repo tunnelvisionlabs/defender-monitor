@@ -7,6 +7,7 @@ esphome:
     - water_demand.h
     - refill_levels.h
     - refill_cycle.h
+    - refill_watch.h
   on_loop:
     then:
       - lambda: |-
@@ -14,12 +15,16 @@ esphome:
           const auto now = esphome::millis_64();
           const auto &pressure = water_monitor::pressure_diagnostics();
           auto &cycle = water_monitor::refill_cycle();
-          cycle.update(now, pressure, water_monitor::pressure_loop(), water_monitor::tank_volume().level());
+          const auto &level = water_monitor::tank_volume().level();
+          cycle.update(now, pressure, water_monitor::pressure_loop(), level);
+          auto &watch = water_monitor::refill_watch();
+          watch.update(now, pressure, cycle, level);
           cycle.publish(*id(defender_operating_state), *id(defender_refill_outcome));
-          // A pressure phase alone cannot prove a cleared refill request.
-          if (monitor.poll(now, water_monitor::tank_volume().level(), pressure.rate_phase(now),
-                           pressure.attempt(), pressure.last_sample_ms(),
-                           water_monitor::RefillProgress::Unverified)) {
+          watch.publish(*id(defender_refill_requested), *id(defender_refill_overdue),
+                        *id(defender_refill_reason), *id(defender_time_until_refill_overdue));
+          const auto phase = cycle.off() ? water_monitor::RatePhase::Off : pressure.rate_phase(now);
+          if (monitor.poll(now, level, phase, pressure.attempt(), pressure.last_sample_ms(),
+                           watch.progress())) {
             monitor.rates().publish(*id(tank_net_discharge), *id(defender_rate_measurement_window),
                                     *id(defender_rate_age), *id(defender_rate_estimation_method),
                                     *id(defender_rate_evidence));
@@ -34,11 +39,63 @@ esphome:
             auto &cycle = water_monitor::refill_cycle();
             cycle.full.restore(*id(defender_full_volume));
             cycle.tolerance.restore(*id(defender_full_tolerance));
+            auto &watch = water_monitor::refill_watch();
+            watch.start.restore(*id(defender_start_volume));
+            watch.start_grace.restore(*id(defender_start_grace));
+            watch.interruption_grace.restore(*id(defender_interruption_grace));
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
             water_monitor::water_demand().restore(*id(defender_production_rate),
                                                  *id(defender_production_uncertainty));
 
 number:
+  - platform: template
+    id: defender_start_volume
+    name: Defender Start Volume
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal
+    min_value: 0
+    max_value: 10000
+    step: 0.1
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_watch().start.edit(*id(defender_start_volume), x);
+
+  - platform: template
+    id: defender_start_grace
+    name: Defender Start Grace
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 3600
+    step: 1
+    initial_value: 120
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_watch().start_grace.edit(*id(defender_start_grace), x);
+
+  - platform: template
+    id: defender_interruption_grace
+    name: Defender Interruption Grace
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 3600
+    step: 1
+    initial_value: 20
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_watch().interruption_grace.edit(*id(defender_interruption_grace), x);
+
   - platform: template
     id: defender_full_volume
     name: Defender Full Volume
@@ -145,11 +202,26 @@ number:
 
 binary_sensor:
   - platform: template
+    id: defender_refill_requested
+    name: Defender Refill Requested
+
+  - platform: template
+    id: defender_refill_overdue
+    name: Defender Refill Overdue
+    device_class: problem
+
+  - platform: template
     id: defender_production_assumed
     name: Defender Production Assumed
     entity_category: diagnostic
 
 text_sensor:
+  - platform: template
+    id: defender_refill_reason
+    name: Defender Refill Reason
+    entity_category: diagnostic
+    update_interval: never
+
   - platform: template
     id: defender_operating_state
     name: Defender Operating State
@@ -174,6 +246,15 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: defender_time_until_refill_overdue
+    name: Defender Time Until Refill Overdue
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: never
+
   - platform: template
     id: estimated_water_demand
     name: Estimated Water Demand
