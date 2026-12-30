@@ -14,11 +14,13 @@ namespace water_monitor {
 class PressureDiagnostics {
   using Startup = StartupRecognition::State;
   using Flush = PressureFlush::State;
-  enum class Phase { Unknown, Idle, Starting, Engaged, Running, Failed, Pause, Repressurizing };
 
  public:
+  enum class Phase { Unknown, Idle, Starting, Engaged, Running, Failed, Pause, Repressurizing };
+
   void begin(uint32_t boot_id, uint64_t uptime_ms) {
     *this = {};
+    boot_id_ = boot_id;
     std::snprintf(boot_, sizeof boot_, "%08lX", static_cast<unsigned long>(boot_id));
     since_ = uptime_ms;
   }
@@ -26,6 +28,12 @@ class PressureDiagnostics {
   // Read on the sampler loop. Attempt zero means no start since boot. Use
   // the timestamped overload between conversions to reject stale pressure.
   uint32_t attempt() const { return attempt_; }
+  // Coherent local values at last_sample_ms(), including valid pressure
+  // with an unresolved phase. Rise is uptime in ms for a nonzero attempt.
+  uint32_t boot_id() const { return boot_id_; }
+  uint64_t rise_ms() const { return rise_ms_; }
+  Phase phase() const { return phase_; }
+  float sample_psi() const { return psi_; }  // NaN before sampling or on failure.
   // Uptime of the last attempted conversion, including invalid samples.
   // Zero before sampling begins.
   uint64_t last_sample_ms() const { return last_sample_; }
@@ -45,6 +53,8 @@ class PressureDiagnostics {
     const Phase phase = current_phase(loop, reading.psi, uptime_ms);
     rate_phase_ = local_rate_phase(phase, loop);
     last_sample_ = uptime_ms;
+    psi_ = reading.psi;
+    if (reading.event == PressureStartup::Event::Started) rise_ms_ = uptime_ms;
     if (initialized_ && phase == phase_ && startup.state == startup_ && flush.state == flush_ &&
         reading.event == PressureStartup::Event::None) return false;
     initialized_ = true;
@@ -222,8 +232,9 @@ class PressureDiagnostics {
 
   char boot_[9]{};
   bool initialized_ = false, complete_ = false;
-  uint64_t since_ = 0, last_sample_ = 0;
-  uint32_t attempt_ = 0, summary_attempt_ = 0;
+  uint64_t since_ = 0, last_sample_ = 0, rise_ms_ = 0;
+  uint32_t boot_id_ = 0, attempt_ = 0, summary_attempt_ = 0;
+  float psi_ = NAN;
   Phase phase_ = Phase::Unknown;
   RatePhase rate_phase_ = RatePhase::Unknown;
   Startup startup_ = Startup::Waiting, summary_result_ = Startup::Waiting;

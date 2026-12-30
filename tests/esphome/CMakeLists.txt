@@ -12,7 +12,8 @@ foreach(suite IN ITEMS demand_phase distance_rate ld8001h_reader myron_tds
                        pressure_startup pressure_recognition pressure_settings
                        pressure_shutdown pressure_flush pressure_diagnostics pressure_trace_response
                        radar_availability radar_averaging radar_fallback radar_reporting radar_trace
-                       rate_comparison rate_forecast rate_phase rate_radar reporting_gate
+                       rate_comparison rate_forecast rate_phase rate_radar
+                       refill_cycle refill_levels refill_missed reporting_gate
                        tank_radar tank_rate tank_volume water_demand)
     add_executable(${suite}_tests ${suite}_tests.cpp)
     target_compile_features(${suite}_tests PRIVATE cxx_std_17)
@@ -24,3 +25,5 @@ target_include_directories(pressure_trace_response_tests SYSTEM PRIVATE "${ARDUI
 target_include_directories(pressure_diagnostics_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(radar_trace_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(rate_phase_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(refill_cycle_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(refill_missed_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")

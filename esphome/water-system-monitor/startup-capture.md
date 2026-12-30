@@ -122,10 +122,11 @@ continue, and ordinary reporting resumes after both recordings finish.
 The shutdown buffer aims for 2 s before the trigger and includes the first
 sample at or after +20 s. Complete requires at least 397 of the nominal 441
 points, no overflow or invalid samples, and gaps of at most 150 ms including the
-lead-in boundary. The 480 trace slots and 48 history slots use 4,224 bytes of
-fixed sample storage on ESP32, plus bookkeeping. Building a JSON response uses
-additional temporary memory. A newer shutdown replaces the buffer, and reboot
-clears it. Recording quality alone cannot identify a flush.
+lead-in boundary. The 480 trace slots and 49 history slots use 4,232 bytes of
+fixed sample storage on ESP32, plus bookkeeping. The optional tank package uses
+an additional 392 bytes for shutdown detection after a missed start. Building a
+JSON response uses additional temporary memory. A newer shutdown replaces the
+buffer, and reboot clears it. Recording quality alone cannot identify a flush.
 
 ## Interpreting the shutdown
 

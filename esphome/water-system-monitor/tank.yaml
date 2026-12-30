@@ -5,12 +5,17 @@ esphome:
     - tank_rate.h
     - rate_monitor.h
     - water_demand.h
+    - refill_levels.h
+    - refill_cycle.h
   on_loop:
     then:
       - lambda: |-
           auto &monitor = water_monitor::water_demand();
           const auto now = esphome::millis_64();
           const auto &pressure = water_monitor::pressure_diagnostics();
+          auto &cycle = water_monitor::refill_cycle();
+          cycle.update(now, pressure, water_monitor::pressure_loop(), water_monitor::tank_volume().level());
+          cycle.publish(*id(defender_operating_state), *id(defender_refill_outcome));
           // A pressure phase alone cannot prove a cleared refill request.
           if (monitor.poll(now, water_monitor::tank_volume().level(), pressure.rate_phase(now),
                            pressure.attempt(), pressure.last_sample_ms(),
@@ -26,11 +31,46 @@ esphome:
         - lambda: |-
             auto &tank = water_monitor::tank_volume();
             tank.restore(*id(tank_empty_distance), *id(tank_volume_per_inch));
+            auto &cycle = water_monitor::refill_cycle();
+            cycle.full.restore(*id(defender_full_volume));
+            cycle.tolerance.restore(*id(defender_full_tolerance));
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
             water_monitor::water_demand().restore(*id(defender_production_rate),
                                                  *id(defender_production_uncertainty));
 
 number:
+  - platform: template
+    id: defender_full_volume
+    name: Defender Full Volume
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal
+    min_value: 0
+    max_value: 10000
+    step: 0.1
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_cycle().full.edit(*id(defender_full_volume), x);
+
+  - platform: template
+    id: defender_full_tolerance
+    name: Defender Full Tolerance
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    initial_value: 3
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_cycle().tolerance.edit(*id(defender_full_tolerance), x);
+
   - platform: template
     id: defender_production_rate
     name: Defender Production Rate
@@ -110,6 +150,17 @@ binary_sensor:
     entity_category: diagnostic
 
 text_sensor:
+  - platform: template
+    id: defender_operating_state
+    name: Defender Operating State
+    update_interval: never
+
+  - platform: template
+    id: defender_refill_outcome
+    name: Defender Refill Outcome
+    entity_category: diagnostic
+    update_interval: never
+
   - platform: template
     id: defender_rate_estimation_method
     name: Defender Rate Estimation Method

@@ -81,6 +81,10 @@ timed changes in Available Water. Positive rates indicate drawdown.
 uses the same observations and shows when the estimate assumes production. Both
 rates are part of the optional tank package.
 
+[Defender refill supervision](water-system-monitor/refill.md) also uses this
+package. Set the full volume to distinguish a normal stop from a refill that
+ended early.
+
 ### Estimated TDS
 
 **Estimated TDS** reports estimated total dissolved solids in ppm. The

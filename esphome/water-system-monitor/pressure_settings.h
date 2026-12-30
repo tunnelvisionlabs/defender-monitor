@@ -19,6 +19,16 @@ struct PressureSettings {
   float flush_confirmation = 45;
   float idle = 15;
 
+  // Accepted settings are exact half-psi increments. Compare the whole
+  // snapshot when deciding whether an observation interval is still valid.
+  bool operator==(const PressureSettings &other) const {
+    return minimum == other.minimum && collapse == other.collapse && drop == other.drop &&
+           engagement_max == other.engagement_max && fault_surge == other.fault_surge &&
+           shutdown_threshold == other.shutdown_threshold && shutdown_rise == other.shutdown_rise &&
+           flush_dip == other.flush_dip && flush_rebound == other.flush_rebound &&
+           flush_confirmation == other.flush_confirmation && idle == other.idle;
+  }
+
   // Called synchronously from a non-optimistic template number's set_action.
   // Always report the accepted value, including after a rejected request.
   template<typename Number>

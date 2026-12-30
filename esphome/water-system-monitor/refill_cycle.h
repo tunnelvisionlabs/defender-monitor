@@ -1,0 +1,304 @@
+#pragma once
+
+#include "pressure_diagnostics.h"
+#include "radar_reporting.h"
+#include "refill_levels.h"
+#include "tank_volume.h"
+
+namespace water_monitor {
+
+enum class OperatingState { Unknown, Idle, Starting, Running, Fault, WaitingForFlush, Flushing };
+
+struct CycleResult {
+  OperatingState state = OperatingState::Unknown;
+  RefillOutcome outcome = RefillOutcome::Unknown;
+  // Local uptime at the trigger or estimated failure, available only
+  // after confirmation. An observed run without a rise has no start time.
+  std::optional<uint64_t> endpoint_ms;
+  bool recovered = false, sustained = false, high_idle = false;
+};
+
+inline const char *operating_name(OperatingState state) {
+  switch (state) {
+    case OperatingState::Idle: return "idle";
+    case OperatingState::Starting: return "starting";
+    case OperatingState::Running: return "running";
+    case OperatingState::Fault: return "fault";
+    case OperatingState::WaitingForFlush: return "waiting_for_flush";
+    case OperatingState::Flushing: return "flushing";
+    default: return "unknown";
+  }
+}
+
+inline const char *outcome_name(RefillOutcome outcome) {
+  switch (outcome) {
+    case RefillOutcome::InProgress: return "in_progress";
+    case RefillOutcome::Completed: return "completed";
+    case RefillOutcome::Interrupted: return "interrupted";
+    default: return "unknown";
+  }
+}
+
+// One instance per monitor. Run synchronously after each sampler pass, even
+// with no client, using uptime in ms. Borrow result() until the next pass.
+// Only a real filtered report can supply another endpoint observation.
+class RefillCycle {
+  using Phase = PressureDiagnostics::Phase;
+  using State = OperatingState;
+  using Outcome = RefillOutcome;
+  using Flush = PressureFlush::State;
+
+ public:
+  CalibrationNumber full{0, 0, 10000, 10}, tolerance{3, 0, 100, 10};
+
+  const CycleResult &result() const { return result_; }
+
+  // US gallons. Freeze the accepted threshold at the start of an attempt.
+  double high_gallons() const {
+    return active_ ? high_ : threshold();
+  }
+
+  void update(uint64_t now, const PressureDiagnostics &diag, const PressureLoop &pressure,
+              const TankLevel &level) {
+    if (!boot_ || *boot_ != diag.boot_id()) {
+      boot_ = diag.boot_id();
+      result_ = {};
+      initial_ = true;
+      active_ = engaged_ = candidate_ = false;
+      attempt_ = 0;
+      sample_.reset();
+      level_ = {};
+      idle_high_.reset();
+      recovered_flush_ = {};
+    }
+    const auto at = diag.last_sample_ms();
+    const bool conversion = !sample_ || *sample_ != at;
+    const bool gap = sample_ && conversion && (at < *sample_ || at - *sample_ > PressureLoop::kFreshMs);
+    const auto observation = level.observed_at_ms;
+    const bool fresh = observation && *observation <= now &&
+                       (!level_.observed_at_ms || *observation > *level_.observed_at_ms);
+    const bool geometry = level.revision != level_.revision;
+    const bool series = geometry || level.series != level_.series;
+    const bool lost = !supported(level);
+    const bool valid = std::isfinite(diag.sample_psi()) && now - at <= PressureLoop::kFreshMs;
+    if (full.value() != last_full_ || tolerance.value() != last_tolerance_) {
+      last_full_ = full.value();
+      last_tolerance_ = tolerance.value();
+      idle_high_.reset();
+      result_.high_idle = candidate_ = false;
+    }
+    if (candidate_ && !(pressure.settings() == settings_)) candidate_ = false;
+
+    // A conversion and a level can arrive in either order on the same
+    // loop. A report after the trigger cannot change the frozen endpoint.
+    if (gap || !valid || series || lost) {
+      levels_.reset(engagement_ms_);
+      candidate_ = false;
+      idle_high_.reset();
+      result_.high_idle = false;
+      if (result_.recovered && active_) abandon();
+    }
+    if (gap || !valid) {
+      if (active_) abandon();
+      if (result_.recovered) recovered_flush_ = {};
+      result_.state = State::Unknown;
+      result_.sustained = false;
+    }
+    if (valid) {
+      const bool before = conversion && fresh && *observation < at;
+      if (before && !gap && sample_ && *observation >= *sample_) accept(level);
+      if (conversion) {
+        const bool later = fresh && *observation > at;
+        const auto &current = later ? level_ : level;
+        on_pressure(diag, pressure, current, fresh && *observation == at);
+      }
+      if (initial_ && !candidate_ && radar_high_pressure(diag.sample_psi()) && !lost) {
+        candidate_ = true;
+        settings_ = pressure.settings();
+        high_ = threshold();
+        // A radar report can precede this conversion within one pass.
+        // Keep its own time only if pressure was already supported then.
+        const bool covered = before && previous_high_ && !gap && sample_ &&
+                             *observation >= *sample_;
+        engagement_ms_ = covered ? *observation : fresh ? std::max(*observation, at) : now;
+        levels_.reset(engagement_ms_);
+        if (conversion && fresh && *observation <= at) accept(level);
+      }
+      if (fresh && (!conversion || *observation > at)) accept(level);
+      if (candidate_ && fresh && levels_.rising()) {
+        candidate_ = initial_ = false;
+        active_ = engaged_ = true;
+        result_ = {State::Running, Outcome::InProgress, std::nullopt, true};
+        rise_ = {};
+        rise_.observe(diag.sample_psi(), at, true, settings_);
+      }
+    }
+    sample_ = at;
+    previous_high_ = valid && radar_high_pressure(diag.sample_psi());
+    level_ = level;
+  }
+
+  template<typename Text>
+  void publish(Text &state, Text &outcome) const {
+    const auto *s = operating_name(result_.state);
+    const auto *o = outcome_name(result_.outcome);
+    if (!outcome.has_state() || outcome.state != o) outcome.publish_state(o);
+    if (!state.has_state() || state.state != s) state.publish_state(s);
+  }
+
+ private:
+  double threshold() const {
+    return full.value() > tolerance.value() ?
+        std::round((full.value() - tolerance.value()) * 10) / 10 : NAN;
+  }
+
+  static bool supported(const TankLevel &level) {
+    return level.observed_at_ms && std::isfinite(level.available_gallons);
+  }
+
+  void accept(const TankLevel &level) {
+    if (!supported(level)) return;
+    const auto at = *level.observed_at_ms;
+    if ((candidate_ || (active_ && engaged_)) && at >= engagement_ms_)
+      levels_.observe(at, level.available_gallons);
+    if (result_.state == State::Idle) {
+      if (level.available_gallons >= threshold()) {
+        if (!idle_high_) idle_high_ = at;
+        result_.high_idle = at - *idle_high_ >= 6000;
+      } else {
+        idle_high_.reset();
+        result_.high_idle = false;
+      }
+    }
+  }
+
+  void abandon() {
+    active_ = engaged_ = false;
+    result_ = {};
+  }
+
+  void finish(uint64_t at, const TankLevel &level) {
+    if (!active_ || (!result_.sustained && !result_.recovered)) return;
+    result_.endpoint_ms = at;
+    result_.outcome = supported(level) ? levels_.endpoint(at, high_) : Outcome::Unknown;
+    active_ = engaged_ = result_.sustained = false;
+  }
+
+  void on_pressure(const PressureDiagnostics &diag, const PressureLoop &pressure,
+                   const TankLevel &level, bool simultaneous) {
+    const auto at = diag.last_sample_ms();
+    const auto phase = diag.phase();
+    if (diag.attempt() != attempt_) {
+      attempt_ = diag.attempt();
+      initial_ = candidate_ = engaged_ = false;
+      active_ = true;
+      high_ = threshold();
+      result_ = {State::Starting, Outcome::InProgress, std::nullopt};
+    }
+    if (phase == Phase::Idle) initial_ = false;
+    if (!initial_ || !radar_high_pressure(diag.sample_psi())) candidate_ = false;
+
+    if (!engaged_ && (phase == Phase::Engaged || phase == Phase::Running)) {
+      active_ = true;
+      result_.outcome = Outcome::InProgress;
+      engaged_ = true;
+      engagement_ms_ = at;
+      levels_.reset(at);
+    }
+    // Include the level exactly at engagement or shutdown, before closing
+    // the interval. An idle baseline is handled after mapping the phase.
+    if (simultaneous && supported(level) && (engaged_ || candidate_))
+      levels_.observe(at, level.available_gallons);
+
+    if (result_.recovered) {
+      observe_recovered(at, diag.sample_psi(), level);
+    } else {
+      switch (phase) {
+        case Phase::Starting: result_.state = State::Starting; break;
+        case Phase::Engaged:
+        case Phase::Running:
+          result_.state = State::Running;
+          result_.sustained = phase == Phase::Running;
+          break;
+        case Phase::Failed:
+          if (!result_.endpoint_ms) {
+            result_.endpoint_ms = diag.rise_ms() + pressure.recognition().onset_ms;
+            result_.outcome = Outcome::Interrupted;
+            active_ = engaged_ = result_.sustained = false;
+          }
+          result_.state = State::Fault;
+          break;
+        case Phase::Pause:
+          finish(at, level);
+          result_.state = State::WaitingForFlush;
+          break;
+        case Phase::Repressurizing: result_.state = State::Flushing; break;
+        case Phase::Idle:
+          finish(at, level);
+          if (active_) abandon();
+          result_.state = State::Idle;
+          break;
+        default:
+          if (active_) abandon();
+          result_.state = State::Unknown;
+      }
+    }
+    if (result_.outcome == Outcome::Interrupted && result_.state != State::Unknown)
+      result_.state = State::Fault;
+    if (result_.state != State::Idle) {
+      idle_high_.reset();
+      result_.high_idle = false;
+    } else if (simultaneous) {
+      accept(level);
+    }
+  }
+
+  // The normal detector has no startup trace to attach this shutdown to.
+  // Reuse its rise and rebound logic locally without changing diagnostics.
+  void observe_recovered(uint64_t at, float psi, const TankLevel &level) {
+    if (active_) {
+      if (rise_.observe(psi, at, true, settings_)) {
+        finish(at, level);
+        recovered_flush_.begin(0);
+      } else if (psi <= settings_.idle) {
+        finish(at, level);
+        result_.state = State::Idle;
+        return;
+      } else {
+        result_.state = State::Running;
+        return;
+      }
+    } else if (result_.endpoint_ms) {
+      recovered_flush_.observe(psi, at - *result_.endpoint_ms, settings_);
+    }
+    switch (recovered_flush_.state) {
+      case Flush::Pause: result_.state = State::WaitingForFlush; break;
+      case Flush::Repressurizing: result_.state = State::Flushing; break;
+      case Flush::DirectDecay:
+      case Flush::Finished: result_.state = State::Idle; break;
+      default:
+        if (psi <= settings_.idle) result_.state = State::Idle;
+        else result_.state = State::Unknown;
+    }
+  }
+
+  CycleResult result_;
+  TankLevel level_;
+  RefillLevels levels_;
+  PressureSettings settings_;
+  ShutdownRise rise_;
+  PressureFlush recovered_flush_;
+  std::optional<uint64_t> sample_, idle_high_;
+  std::optional<uint32_t> boot_;
+  uint64_t engagement_ms_ = 0;
+  uint32_t attempt_ = 0;
+  double high_ = NAN, last_full_ = 0, last_tolerance_ = 0;
+  bool active_ = false, engaged_ = false, initial_ = true, candidate_ = false, previous_high_ = false;
+};
+
+inline RefillCycle &refill_cycle() {
+  static RefillCycle cycle;
+  return cycle;
+}
+
+}  // namespace water_monitor
