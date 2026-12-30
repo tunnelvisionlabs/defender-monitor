@@ -3,11 +3,12 @@
 This directory contains editable fit coupons, a rotating display tray, a first
 full carrier prototype, and a measured assembly reference. The V01 carrier's
 gross fit passes, with placement play requiring fine alignment. The V02
-45-degree tray/recess interface awaits its fit print. The complete light shroud
-remains unmodeled. OpenSCAD 2021.01 is used for these models; they need no
-external libraries. Further geometry follows the physical measurements and
-optical trials in [hardware notes](../../docs/hardware.md). Keep editable
-sources here and development exports in ignored `exports/`.
+45-degree tray/recess coupon fit passes; the revised full carrier remains
+untested. The complete light shroud remains unmodeled. OpenSCAD 2021.01 is used
+for these models; they need no external libraries. Further geometry follows the
+physical measurements and optical trials in
+[hardware notes](../../docs/hardware.md). Keep editable sources here and
+development exports in ignored `exports/`.
 
 The owner's prototype setup is a Bambu P1S with a 0.4 mm nozzle, black matte
 PETG, and digital calipers. The carrier uses mechanical attachment. Moisture
@@ -265,22 +266,25 @@ from the seat rear, 0.2 mm below its lip. The vertical collar retains 0.2 mm
 radial clearance; that allowance is not added to the bearing cone, where it
 would change seating depth. The 44 mm central opening, mounting-pin locations,
 1.6 mm pin diameter, 2.0 mm pin projection, and boss contact depth remain
-unchanged. Actual printed depth and rotation still need verification.
+unchanged.
 
 The helper exports **`exports/tray-fit-bevel.stl`**, containing both loose
 pieces, plus separate `tray-fit-tray.stl`, `tray-fit-seat.stl`, and a preview.
-Print the pair at 100% in black matte PETG, with 0.20 mm first/subsequent
-layers, solid fill, and **no supports**. Keep the supplied orientations: tray
-pins up, seat front lip on the bed. This tests the same seat overhang direction
-as the carrier. The tray is 4.4 mm tall including pins; the seat is 4.2 mm tall.
+Print the pair at 100% in black matte PETG, using the **0.12 mm Fine** profile,
+100% infill, and **no supports**. Keep the supplied orientations: tray pins up,
+seat front lip on the bed. This tests the same seat overhang direction as the
+carrier. The tray is 4.4 mm tall including pins; the seat is 4.2 mm tall.
 
 After cooling, turn the seat over so its wide opening/lip faces upward. Check
 that the tray seats on the bevel, sits approximately 0.2 mm below the lip, and
 rotates without rocking or binding. Check this small pair before reprinting the
 whole carrier. Adjust the relevant CAD dimension if needed rather than scaling
 the part and changing pin spacing. The body still uses support for its elevated
-fork and projecting frame joins; the bevel addresses the circular interface.
-This revised print fit remains pending.
+fork and projecting frame joins; the bevel addresses the circular interface. On
+November 12, 2026, the owner confirmed that the pair met these conditions: clean
+support-free bevels, seating approximately 0.2 mm below the lip, and hand
+rotation without rocking or binding. This accepts the coupon's mating fit; the
+full V02 carrier's installed fit remains unverified.
 
 Export checks cover connected closed pieces, the pin pattern, matching cone
 slopes, nominal seated depth, and mating-region overhangs no steeper than 45
@@ -456,12 +460,15 @@ The export helper produces `exports/carrier.stl`, `carrier-preview.png`, and
 references; the body STL contains only the printable carrier. Its nominal print
 bounds are approximately **110.1 × 79.6 × 105 mm**. Keep the supplied
 orientation, with the recess lip on the bed and rearward flange guides pointing
-upward. Use the same black matte PETG at 100%, 0.20 mm first/subsequent layers,
-solid fill, and build-plate supports for projecting rib/rest joins and the
-elevated fork. The circular seat now uses a 45-degree bevel. This follows the
-general [orientation and support guidance][print-design]; actual slicer support
-coverage and printed surface quality still need checking. Clean support from the
-fork and frame without altering their fitted surfaces.
+upward. Use the same black matte PETG at 100%, the **0.12 mm Fine** profile used
+for the accepted bevel coupon, **four wall loops and 25% gyroid infill**, and
+build-plate supports for projecting rib/rest joins and the elevated fork. These
+wall/infill settings are a prototype starting point; no load test establishes a
+need for solid infill throughout the carrier. Check loaded frame stiffness
+during the installed fit trial. The circular seat now uses a 45-degree bevel.
+This follows the general [orientation and support guidance][print-design];
+actual slicer support coverage and printed surface quality still need checking.
+Clean support from the fork and frame without altering their fitted surfaces.
 
 Fit the empty body first. Slide it down over the captive screw, checking that
 the fork and guides seat, both panel rests touch, and the arm clears the bevel
@@ -498,7 +505,8 @@ trials still need evidence.
 CAD checks cover a connected closed body, unobstructed nominal viewing prism,
 body height above POWER, panel-rest planes, bevel clearance below the panel
 plane, matching cone geometry, and the derived optical target. These are nominal
-geometry checks; the V02 bevel fit remains pending.
+geometry checks. The small V02 bevel pair passes physical fit; installed fit and
+refit repeatability of the complete V02 carrier remain unverified.
 
 [print-design]:
   https://help.prusa3d.com/article/modeling-with-3d-printing-in-mind_164135

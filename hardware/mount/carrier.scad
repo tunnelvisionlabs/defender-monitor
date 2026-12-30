@@ -1,4 +1,4 @@
-// OpenSCAD 2021.01, mm. V01 frame fit passed; V02 bevel fit remains pending.
+// OpenSCAD 2021.01, mm. V02 carrier with a matching 45-degree tray seat.
 // Installed front view: +X right, +Y up, +Z out, outer flange corner at origin.
 include <mount-layout.scad>
 use <screw-anchor.scad>

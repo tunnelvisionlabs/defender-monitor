@@ -1,6 +1,6 @@
 // OpenSCAD 2021.01, mm. Local +Z points toward the display screen.
 // Shared tray/recess geometry. V02 replaces the square seat with mating
-// 45-degree bevels; that revised interface still requires a printed fit check.
+// 45-degree bevels.
 include <measurements.scad>
 use <locating-pin.scad>
 
