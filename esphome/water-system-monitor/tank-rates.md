@@ -101,3 +101,6 @@ eligibility.
 The separate radar replay uses 10 Hz input and checks fractional pressurized
 reports, calibration changes, isolated misses, and 16, 18, and 33 s losses of
 support. Physical response and Home Assistant delivery remain unmeasured.
+
+The [offline rate comparison](rate-comparison.md) shows observed delays, false
+demand, and missing readings on fictional traces with and without ripple.

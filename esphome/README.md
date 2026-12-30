@@ -166,8 +166,10 @@ ctest --test-dir .cache/wm-host --output-on-failure
 The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
-pressure settings, tank calibration and recovery, conductivity and TDS, native
-API diagnostics, and JSON trace responses. Physical wiring, actual sampling
+pressure settings, tank calibration and recovery, discharge and demand,
+conductivity and TDS, native API diagnostics, and JSON trace responses. The
+[offline comparison](water-system-monitor/rate-comparison.md) plots the reported
+discharge alongside two experimental estimates. Physical wiring, actual sampling
 cadence, and Home Assistant delivery require separate checks.
 
 To validate and compile a private node deliberately, substitute the path to its
