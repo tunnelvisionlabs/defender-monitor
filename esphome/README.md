@@ -90,7 +90,9 @@ verified completions. Supervision also works without a client.
 The [water reserve forecasts](water-system-monitor/reserve.md) show how long the
 available gallons would last with expected operation and without further
 production. Each estimate has its own status. A filling tank can still have a
-finite reserve without refill.
+finite reserve without refill. The
+[standalone replay](water-system-monitor/reserve-replay.md) shows how much the
+estimates can lag a sudden change in consumption.
 
 ### Estimated TDS
 
@@ -178,8 +180,8 @@ The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
 pressure settings, tank calibration and recovery, discharge and demand, refill
-deadlines, simulated power cuts and history storage, conductivity and TDS,
-native API diagnostics, and JSON trace responses. The
+deadlines, simulated power cuts and history storage, both reserve forecasts,
+conductivity and TDS, native API diagnostics, and JSON trace responses. The
 [offline comparison](water-system-monitor/rate-comparison.md) plots the reported
 discharge alongside two experimental estimates. Physical wiring, actual sampling
 cadence, and Home Assistant delivery require separate checks.

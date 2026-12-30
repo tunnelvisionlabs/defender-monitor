@@ -90,3 +90,33 @@ show minutes while consumption is uncertain. A rate spanning a transition cannot
 supply this second duration. Running demand needs a fit beginning at or after
 engagement on the current attempt. An unresolved off-state history also leaves
 demand uncertain.
+
+## Comparing the forecasts in Home Assistant
+
+Open the Water System Monitor device page. Add these two pairs beside the
+existing calculator on a dashboard. Match the names on the device page to the
+ESPHome IDs below. Home Assistant can assign a different entity ID.
+
+| Question                          | Minutes                                 | Explanation                               |
+| --------------------------------- | --------------------------------------- | ----------------------------------------- |
+| How long with expected operation? | `defender_time_to_empty`                | `defender_forecast_status`                |
+| How long if production stops now? | `defender_time_to_empty_without_refill` | `defender_forecast_status_without_refill` |
+
+Compare at the same draw, water level, and operating phase. Allow updates to
+arrive separately. A status can stay unchanged as minutes change. Compare
+through a normal start and after reconnecting. The device keeps calculating
+while disconnected. On reconnect the client reads the current states, including
+cleared durations. No recorder history or client-side calculations are required.
+
+**Watch for lag after a change in use.** In one
+[simulated draw](reserve-replay.md), the no-refill forecast briefly showed 1,555
+minutes when only 15.5 minutes remained at the new rate. Check the rate method
+and window before relying on a long duration. Keep refill alarms separate from
+these estimates.
+
+For a reserve alert, choose the question first. For example, an alert about
+running out if production fails should use the second pair. Require a current
+numeric duration and the corresponding finite status, or handle verified empty
+explicitly. Wait for the pair to settle and never coerce an unknown duration to
+zero. Keep the new notification disabled during comparison. Disable the old
+notification before enabling its replacement.

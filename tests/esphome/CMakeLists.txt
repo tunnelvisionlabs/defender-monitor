@@ -8,8 +8,8 @@ if(NOT EXISTS "${ARDUINOJSON_INCLUDE_DIR}/ArduinoJson.h")
     message(FATAL_ERROR "Set ARDUINOJSON_INCLUDE_DIR as described in esphome/README.md")
 endif()
 
-foreach(suite IN ITEMS demand_phase distance_rate forecast_demand forecast_settings
-                       ld8001h_reader myron_tds
+foreach(suite IN ITEMS demand_phase distance_rate forecast_burst forecast_demand forecast_gap
+                       forecast_latency forecast_node forecast_settings ld8001h_reader myron_tds
                        pressure_startup pressure_recognition pressure_settings
                        pressure_shutdown pressure_flush pressure_diagnostics pressure_trace_response
                        radar_availability radar_averaging radar_fallback radar_reporting radar_trace
@@ -23,6 +23,9 @@ foreach(suite IN ITEMS demand_phase distance_rate forecast_demand forecast_setti
     add_test(NAME water_monitor.${suite} COMMAND ${suite}_tests)
 endforeach()
 target_include_directories(demand_phase_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(forecast_burst_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(forecast_gap_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(forecast_node_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(pressure_trace_response_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(pressure_diagnostics_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(radar_trace_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
