@@ -9,10 +9,13 @@ esphome:
     - refill_levels.h
     - refill_cycle.h
     - refill_watch.h
+    - history_record.h
     - refill_history.h
     - refill_storage.h
     - loss_window.h
     - loss_monitor.h
+    - loss_history.h
+    - loss_storage.h
   on_loop:
     then:
       - lambda: |-
@@ -25,7 +28,7 @@ esphome:
           auto &watch = water_monitor::refill_watch();
           watch.update(now, pressure, cycle, level);
           auto &loss = water_monitor::loss_monitor();
-          loss.update(now, level, pressure, cycle, watch);
+          const auto candidate = loss.update(now, level, pressure, cycle, watch);
           loss.publish(*id(sustained_water_loss_measurement_active),
                        *id(sustained_water_loss_measurement_window));
           cycle.publish(*id(defender_operating_state), *id(defender_refill_outcome));
@@ -34,6 +37,12 @@ esphome:
           auto &history = water_monitor::refill_history();
           std::optional<int64_t> utc;
           if (id(refill_clock_synced)) utc = id(refill_clock).timestamp_now();
+          const auto &sampler = water_monitor::pressure_loop();
+          auto &held = water_monitor::loss_history();
+          held.update(now, utc, candidate, water_monitor::tank_volume(),
+                      sampler.startup().active() || sampler.shutdown().active(),
+                      water_monitor::loss_storage());
+          held.publish(now, *id(sustained_water_loss), *id(sustained_water_loss_confirmation_age));
           history.update(now, utc, cycle, watch, water_monitor::pressure_loop(),
                          water_monitor::RefillCalibration::current(water_monitor::tank_volume(), cycle),
                          water_monitor::refill_storage());
@@ -56,6 +65,7 @@ esphome:
         - lambda: |-
             auto &tank = water_monitor::tank_volume();
             tank.restore(*id(tank_empty_distance), *id(tank_volume_per_inch));
+            water_monitor::loss_history().restore(water_monitor::loss_storage(), tank);
             auto &cycle = water_monitor::refill_cycle();
             cycle.full.restore(*id(defender_full_volume));
             cycle.tolerance.restore(*id(defender_full_tolerance));
@@ -339,6 +349,23 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: sustained_water_loss
+    name: Sustained Water Loss
+    unit_of_measurement: gal/h
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: sustained_water_loss_confirmation_age
+    name: Sustained Water Loss Confirmation Age
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 0
+    update_interval: never
+
   - platform: template
     id: sustained_water_loss_measurement_window
     name: Sustained Water Loss Measurement Window

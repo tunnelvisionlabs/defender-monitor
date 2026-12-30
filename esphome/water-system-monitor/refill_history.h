@@ -1,5 +1,6 @@
 #pragma once
 
+#include "history_record.h"
 #include "refill_watch.h"
 
 namespace water_monitor {
@@ -47,14 +48,8 @@ struct RefillRecord {
   uint32_t utc, checksum;
 
   uint32_t crc() const {
-    uint32_t value = 0xffffffff;
-    for (auto word : {version, calibration.empty_mm, calibration.scale_10000,
-                      calibration.full_tenths, calibration.tolerance_tenths, utc}) {
-      value ^= word;
-      for (int i = 0; i < 32; ++i)
-        value = (value >> 1) ^ ((value & 1) ? 0xedb88320u : 0u);
-    }
-    return ~value;
+    return history_crc({version, calibration.empty_mm, calibration.scale_10000,
+                        calibration.full_tenths, calibration.tolerance_tenths, utc});
   }
 };
 
@@ -73,7 +68,7 @@ class RefillHistory {
     if (!store.load(&saved)) return;
     if (saved.version != RefillRecord::kVersion || saved.checksum != saved.crc() ||
         !calibration.valid() || !(calibration == saved.calibration) ||
-        (saved.utc && !valid_utc(saved.utc))) {
+        (saved.utc && !history_utc_valid(saved.utc))) {
       status_ = restored_ = Status::InvalidRecord;
       return;
     }
@@ -88,7 +83,7 @@ class RefillHistory {
   void update(uint64_t now_ms, std::optional<int64_t> utc_seconds, const RefillCycle &cycle,
               const RefillWatch &watch, const PressureLoop &pressure, RefillCalibration calibration,
               Store &store) {
-    if (utc_seconds && !valid_utc(*utc_seconds)) utc_seconds.reset();
+    if (utc_seconds && !history_utc_valid(*utc_seconds)) utc_seconds.reset();
     if (!endpoint_ && utc_ && utc_seconds && *utc_ > *utc_seconds) {
       utc_.reset();
       restored_ = Status::InvalidRecord;
@@ -108,7 +103,7 @@ class RefillHistory {
     }
     if (endpoint_ && !utc_ && utc_seconds && now_ms >= *endpoint_) {
       const auto elapsed = static_cast<int64_t>((now_ms - *endpoint_) / 1000);
-      if (valid_utc(*utc_seconds - elapsed)) {
+      if (history_utc_valid(*utc_seconds - elapsed)) {
         utc_ = *utc_seconds - elapsed;
         pending_ = true;
       }
@@ -136,9 +131,6 @@ class RefillHistory {
   }
 
  private:
-  // ESPHome considers years from 2019 valid. The API supplies a uint32 epoch.
-  static bool valid_utc(int64_t seconds) { return seconds >= 1546300800 && seconds <= UINT32_MAX; }
-
   std::optional<uint64_t> endpoint_;
   std::optional<int64_t> utc_;
   RefillCalibration identity_{};

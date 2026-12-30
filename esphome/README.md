@@ -94,9 +94,9 @@ finite reserve without refill. The
 [standalone replay](water-system-monitor/reserve-replay.md) shows how much the
 estimates can lag a sudden change in consumption.
 
-The [sustained water loss diagnostics](water-system-monitor/water-loss.md) track
-uninterrupted quiet observations. The monitor evaluates background loss
-independently of the short-term rates and reserve forecasts.
+[Sustained Water Loss](water-system-monitor/water-loss.md) shows the last
+confirmed background loss and its age. Separate diagnostics track the quiet
+period in progress. A draw can end that period while the reading stays visible.
 
 ### Estimated TDS
 
@@ -185,7 +185,8 @@ voltages, and timestamps. They cover decoding, distance reporting, pressure
 conversion and gating, startup, retry, and shutdown capture, recognition,
 pressure settings, tank calibration and recovery, discharge and demand, refill
 deadlines, simulated power cuts and history storage, both reserve forecasts,
-conductivity and TDS, native API diagnostics, and JSON trace responses. The
+sustained loss and confirmation age, conductivity and TDS, native API
+diagnostics, and JSON trace responses. The
 [offline comparison](water-system-monitor/rate-comparison.md) plots the reported
 discharge alongside two experimental estimates. Physical wiring, actual sampling
 cadence, and Home Assistant delivery require separate checks.

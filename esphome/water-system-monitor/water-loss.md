@@ -5,6 +5,25 @@ It cannot identify a particular fixture, valve, or cause. A steady small draw
 can look like background loss. The calculation has no effect on refill alarms,
 short-term demand, or either [reserve forecast](reserve.md).
 
+## Reading a retained result
+
+**Sustained Water Loss** is the last confirmed loss in US gal/h. Before the
+first confirmation it is unknown. A confirmed zero means the level stayed within
+the calibrated resolution. It cannot rule out smaller losses.
+
+**Sustained Water Loss Confirmation Age** counts whole minutes since the
+qualifying window ended. A fresh confirmation resets age to zero even when the
+displayed rate stays the same. The rate remains visible through a draw, refill,
+or sensor outage while its age increases. For example, if a 0.300 gal/h
+confirmation was followed by an interruption, a refill 25 minutes later can show
+0.300 gal/h at age 25 with no active window.
+
+A positive rate replaces another positive reading when the difference over the
+fitted hours amounts to at least one calibrated millimetre. For a 0.110 gal
+increment, a two-hour fit of 0.350 gal/h keeps a displayed 0.300. A fit of 0.355
+gal/h reaches the boundary and replaces it. Changes to or from a verified zero
+take effect immediately.
+
 ## Measurement diagnostics
 
 Configure [tank geometry](../README.md#tank-volume) and
@@ -26,6 +45,30 @@ more in either direction from either of the last two snapshots restarts the
 window immediately, even between scheduled samples. Rebooting or changing tank
 calibration also starts over. Only the newest 49 snapshots within four hours are
 retained in RAM.
+
+The window and confirmation age are independent. An active window can be
+collecting fresh evidence while the display still shows an older rate. Changing
+the tank geometry clears both the observation period and the retained result.
+
+## Saving and restoring a reading
+
+The device queues the first result and each rate change for buffered storage
+outside startup and shutdown pressure captures. Reconfirming the same rate can
+save a newer timestamp at most once per hour, including after the quiet period
+has ended. The monitor keeps the newest pending confirmation and alternates
+between two checksummed 28-byte records. It never saves individual snapshots, a
+partial window, or age ticks.
+
+On reboot the latest compatible complete record restores the rate. A power cut
+can lose a queued change or leave the previous timestamp. With normal saves the
+restored time can lag the last confirmation by up to one hour plus capture and
+flash delays.
+
+Age advances from local uptime. Home Assistant time can date an undated
+confirmation later in the same boot. After reboot, age stays unknown until the
+device has both a saved confirmation time and a reliable current time at least
+that late, or until a new confirmation. Once established, age continues through
+clock corrections and client disconnects.
 
 ## How a rate qualifies
 
