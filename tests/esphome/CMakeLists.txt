@@ -11,7 +11,7 @@ endif()
 foreach(suite IN ITEMS ld8001h_reader myron_tds pressure_startup pressure_recognition pressure_settings
                        pressure_shutdown pressure_flush pressure_diagnostics pressure_trace_response
                        radar_availability radar_averaging radar_fallback radar_reporting radar_trace
-                       reporting_gate tank_radar tank_volume)
+                       rate_phase rate_radar reporting_gate tank_radar tank_rate tank_volume)
     add_executable(${suite}_tests ${suite}_tests.cpp)
     target_compile_features(${suite}_tests PRIVATE cxx_std_17)
     target_include_directories(${suite}_tests PRIVATE ../../esphome/water-system-monitor)
@@ -20,3 +20,4 @@ endforeach()
 target_include_directories(pressure_trace_response_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(pressure_diagnostics_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
 target_include_directories(radar_trace_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")
+target_include_directories(rate_phase_tests SYSTEM PRIVATE "${ARDUINOJSON_INCLUDE_DIR}")

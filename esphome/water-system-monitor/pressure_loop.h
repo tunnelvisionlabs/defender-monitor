@@ -83,10 +83,15 @@ class PressureLoop {
   // Edit on the sampler loop. Each new rise freezes its own settings.
   PressureSettings &settings() { return settings_; }
 
+  // Check the just-sampled conversion against the current attempt's frozen
+  // shutdown limit. Invalid pressure cannot establish a low return.
+  bool at_shutdown_low() const { return latest_psi_ <= attempt_.idle; }
+
   // Read on the sampler's loop. A held HA value may be almost a minute old.
   // Consider the local pressure unknown after three missed 50 ms intervals.
+  static constexpr uint32_t kFreshMs = 150;
   float latest_psi(uint32_t now) const {
-    return now - sampled_at_ <= 150 ? latest_psi_ : NAN;
+    return now - sampled_at_ <= kFreshMs ? latest_psi_ : NAN;
   }
 
  private:

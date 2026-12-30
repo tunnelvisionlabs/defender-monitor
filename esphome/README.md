@@ -75,6 +75,9 @@ Changing either setting recalculates both outputs from the supported distance at
 its original observation time. An edit or recovery establishes a new baseline.
 Neither it nor an unchanged refresh counts as movement.
 
+[Tank Net Discharge and its diagnostics](water-system-monitor/tank-rates.md) use
+timed changes in Available Water. Positive rates indicate drawdown.
+
 ### Estimated TDS
 
 **Estimated TDS** reports estimated total dissolved solids in ppm. The

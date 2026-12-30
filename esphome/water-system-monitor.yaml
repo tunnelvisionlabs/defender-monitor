@@ -26,6 +26,7 @@ esphome:
     - water-system-monitor/pressure_shutdown.h
     - water-system-monitor/pressure_flush.h
     - water-system-monitor/pressure_loop.h
+    - water-system-monitor/rate_phase.h
     - water-system-monitor/pressure_diagnostics.h
     - water-system-monitor/pressure_trace_response.h
   on_boot:

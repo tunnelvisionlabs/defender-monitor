@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "pressure_loop.h"
+#include "rate_phase.h"
 
 namespace water_monitor {
 
@@ -22,7 +23,19 @@ class PressureDiagnostics {
     since_ = uptime_ms;
   }
 
-  // True on the first reading and when the cached interpretation changes.
+  // Read on the sampler loop. Attempt zero means no start since boot. Use
+  // the timestamped overload between conversions to reject stale pressure.
+  uint32_t attempt() const { return attempt_; }
+  // Uptime of the last attempted conversion, including invalid samples.
+  // Zero before sampling begins.
+  uint64_t last_sample_ms() const { return last_sample_; }
+  RatePhase rate_phase() const { return rate_phase_; }
+  RatePhase rate_phase(uint64_t uptime_ms) const {
+    return uptime_ms - last_sample_ <= PressureLoop::kFreshMs ? rate_phase_ : RatePhase::Unknown;
+  }
+
+  // True on the first reading and when public diagnostics change. A low
+  // return can change rate_phase() even when update returns false.
   // Recording can finish long after a decision. Only then does the retained
   // summary advance, alongside the original Last Pressure Startup entities.
   bool update(const PressureLoop &loop, const PressureReading &reading, uint64_t uptime_ms) {
@@ -30,6 +43,7 @@ class PressureDiagnostics {
     const auto &startup = loop.recognition();
     const auto &flush = loop.flush();
     const Phase phase = current_phase(loop, reading.psi, uptime_ms);
+    rate_phase_ = local_rate_phase(phase, loop);
     last_sample_ = uptime_ms;
     if (initialized_ && phase == phase_ && startup.state == startup_ && flush.state == flush_ &&
         reading.event == PressureStartup::Event::None) return false;
@@ -129,7 +143,7 @@ class PressureDiagnostics {
     // but cannot by themselves restore a live phase. A new supported
     // decision (including the 350 ms high pair) can establish one.
     if (startup == startup_ && flush == flush_) {
-      return uptime_ms - last_sample_ > 150 ? Phase::Unknown : phase_;
+      return uptime_ms - last_sample_ > PressureLoop::kFreshMs ? Phase::Unknown : phase_;
     }
     switch (flush) {
       case Flush::Pause: return Phase::Pause;
@@ -146,6 +160,27 @@ class PressureDiagnostics {
       case Startup::EarlyCollapse:
       case Startup::FaultSurge: return Phase::Failed;
       default: return Phase::Unknown;
+    }
+  }
+
+  RatePhase local_rate_phase(Phase phase, const PressureLoop &loop) const {
+    switch (phase) {
+      case Phase::Idle: return RatePhase::Off;
+      case Phase::Starting: return RatePhase::Starting;
+      case Phase::Engaged: return RatePhase::Engaged;
+      case Phase::Running: return RatePhase::Running;
+      case Phase::Pause:
+      case Phase::Repressurizing: return RatePhase::Shutdown;
+      case Phase::Failed:
+        // An early collapse is itself a low return. A fault surge must
+        // first be confirmed, then reach low pressure on a later reading.
+        // Keep that off interval through the eventual public Idle label.
+        if (loop.recognition().state == Startup::EarlyCollapse ||
+            (phase_ == Phase::Failed && (rate_phase_ == RatePhase::Off || loop.at_shutdown_low()))) {
+          return RatePhase::Off;
+        }
+        return RatePhase::Failed;
+      default: return RatePhase::Unknown;
     }
   }
 
@@ -190,6 +225,7 @@ class PressureDiagnostics {
   uint64_t since_ = 0, last_sample_ = 0;
   uint32_t attempt_ = 0, summary_attempt_ = 0;
   Phase phase_ = Phase::Unknown;
+  RatePhase rate_phase_ = RatePhase::Unknown;
   Startup startup_ = Startup::Waiting, summary_result_ = Startup::Waiting;
   Flush flush_ = Flush::None;
   int32_t engagement_ = -1, onset_ = -1, confirmed_ = -1;

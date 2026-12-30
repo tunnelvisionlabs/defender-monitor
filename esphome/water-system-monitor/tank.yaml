@@ -2,6 +2,21 @@
 esphome:
   includes:
     - tank_volume.h
+    - tank_rate.h
+    - rate_monitor.h
+  on_loop:
+    then:
+      - lambda: |-
+          static water_monitor::RateMonitor monitor;
+          const auto now = esphome::millis_64();
+          const auto &pressure = water_monitor::pressure_diagnostics();
+          // A pressure phase alone cannot prove a cleared refill request.
+          if (monitor.poll(now, water_monitor::tank_volume().level(), pressure.rate_phase(now),
+                           pressure.attempt(), pressure.last_sample_ms(), false)) {
+            monitor.publish(*id(tank_net_discharge), *id(defender_rate_measurement_window),
+                            *id(defender_rate_age), *id(defender_rate_estimation_method),
+                            *id(defender_rate_evidence));
+          }
   on_boot:
     - priority: 700
       then:
@@ -49,7 +64,46 @@ number:
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
           }
 
+text_sensor:
+  - platform: template
+    id: defender_rate_estimation_method
+    name: Defender Rate Estimation Method
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_evidence
+    name: Defender Rate Evidence
+    entity_category: diagnostic
+    update_interval: never
+
 sensor:
+  - platform: template
+    id: tank_net_discharge
+    name: Tank Net Discharge
+    unit_of_measurement: gal/min
+    state_class: measurement
+    accuracy_decimals: 4
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_measurement_window
+    name: Defender Rate Measurement Window
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_age
+    name: Defender Rate Age
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 3
+    update_interval: never
+
   - id: !extend radar_distance
     on_value:
       then:
