@@ -55,9 +55,9 @@ class WaterDemand {
   }
 
   bool poll(uint64_t now, const TankLevel &level, RatePhase phase, uint32_t attempt,
-            uint64_t phase_at, RefillProgress progress) {
+            uint64_t phase_at, RefillProgress progress, bool reevaluate = false) {
     if (!rates_.poll(now, level, phase, attempt, phase_at, progress == RefillProgress::Clear,
-                     changed_ || progress != progress_)) return false;
+                     reevaluate || changed_ || progress != progress_)) return false;
     changed_ = false;
     progress_ = progress;
     result_ = estimate_demand(rates_.result(), phase, progress, production_.value(),

@@ -36,6 +36,9 @@ class RefillWatch {
   const WatchResult &result() const { return result_; }
   // A historical completion cannot make either live flag known.
   bool live() const { return supported_ && requested_.has_value(); }
+  // US gallons at the latest filtered report. An edit takes effect
+  // together with the low-level decision, never partway through a report.
+  double effective_start_gal() const { return start_gal_; }
 
   RefillProgress progress() const {
     if (!supported_ || !requested_) return RefillProgress::Unverified;

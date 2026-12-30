@@ -62,6 +62,17 @@ class RefillCycle {
   // A recovered shutdown uses its own frozen pressure settings.
   bool off() const { return off_; }
 
+  // Call after update on the same pass. A missed startup has no raw
+  // pressure phase. Retire a filling fit at its observed shutdown without
+  // treating the earlier rise in volume as proof of production.
+  RatePhase rate_phase(const PressureDiagnostics &diag, uint64_t now) const {
+    if (result_.state == State::Unknown) return RatePhase::Unknown;
+    if (off_) return RatePhase::Off;
+    if (result_.recovered)
+      return result_.endpoint_ms ? RatePhase::Shutdown : RatePhase::Recovered;
+    return diag.rate_phase(now);
+  }
+
   // History must identify the settings used at the endpoint even when a
   // user has already edited the settings for the next attempt.
   double attempt_full() const { return attempt_full_; }

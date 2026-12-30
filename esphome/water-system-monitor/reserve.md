@@ -1,0 +1,55 @@
+# Water reserve forecasts
+
+## Time to empty
+
+Read **Defender Time to Empty** in minutes alongside **Defender Forecast
+Status**. The [tank package](tank.yaml) calculates both locally from the latest
+[Available Water](../README.md#tank-volume), signed
+[Tank Net Discharge](tank-rates.md), and [refill supervision](refill.md). A
+steady draw is assumed. Changes in use, pressure, and production can change the
+answer. The monitor recalculates from observations, so the duration can hold
+steady between reports.
+
+| Status                                    | Meaning                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `expected_refill`                         | Minutes include a future start and assume the configured production rate.                   |
+| `at_current_discharge`                    | Minutes use the measured net loss alone.                                                    |
+| `empty`                                   | Zero usable gallons. The duration is zero even without pressure.                            |
+| `approximately_balanced`                  | Net flow during a confirmed run or after the assumed start is within the balance tolerance. |
+| `no_projected_depletion`                  | The measured rate shows no net loss.                                                        |
+| `no_projected_depletion_if_refill_starts` | Expected production would cover the draw if the unit starts in time.                        |
+| `no_recent_level_change`                  | Quiet idle supplies a display zero without a measured rate.                                 |
+| `establishing_estimate`                   | More level changes are needed for a current rate.                                           |
+| `source_unavailable`                      | A required setting, level, or pressure phase is unavailable.                                |
+
+Only the first three statuses have a number. A blank clears any earlier
+duration. A forecast does not control the equipment or change an alarm timer.
+
+### Expected operation
+
+Configure the full and start levels for the installation. With a verified idle
+draw of 5 US gal/min and 60 gal available, it takes 4 minutes to reach a 40 gal
+start. **Defender Production Rate** at 3 gal/min then leaves 2 gal/min of net
+loss. The remaining 40 gal last another 20 minutes, for 24 minutes total.
+
+During an ordinary pending start, **Defender Expected Start Delay** replaces the
+wait to reach the start level, even after a small upward correction. This
+setting defaults to 15 seconds from each evaluation and accepts 0–600 whole
+seconds. At 40 gal in the example that gives 0.25 minutes of draw followed by
+38.75 / 2 minutes, or 19.625 minutes total. If the water would run out by the
+assumed start, the monitor uses only the current draw.
+
+**Defender Forecast Balance Tolerance** defaults to 0.30 US gal/min. Enter 0–1
+in 0.05 increments. Both edges count as balanced. Zero disables the band. Both
+forecast settings persist on the monitor. Changes recalculate from the same
+evidence without extending the rate's lifetime.
+
+### Measured operation
+
+A running refill already contributes to measured flow. A net loss of 2 gal/min
+with 60 gal remaining gives 30 minutes. The balance band applies to measured
+flow only during confirmed running. Startup, an engagement dip, a retry, a
+shutdown pause, a flush, an interruption, or an overdue refill can still give a
+duration from a supported draw. The same applies to a rate spanning a pressure
+transition or an unresolved idle history. For example, a failed refill at 60 gal
+and 5 gal/min gives 12 minutes. A prior filling trend ends at shutdown.

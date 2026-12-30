@@ -1,3 +1,4 @@
+#include "monitor_entity_fake.h"
 #include "refill_cycle_fake.h"
 
 #ifdef NDEBUG
@@ -5,18 +6,6 @@
 #endif
 #include <cassert>
 #include <cstdio>
-#include <string>
-
-// Match native entity state on reconnect. Invalidating a binary state
-// clears its availability but leaves the old value in the backing field.
-template<typename T>
-struct Entity {
-  T state{};
-  bool valid = false;
-  bool has_state() const { return valid; }
-  void publish_state(T value) { state = value; valid = true; }
-  void invalidate_state() { valid = false; }
-};
 
 struct Entities {
   Entity<std::string> state, outcome, reason;

@@ -4,8 +4,9 @@
 distance-based hybrid cut the variation during steady refill. When a fast refill
 slowed, the hybrid took about 70 seconds to track the new rate. The
 [monitor's primary estimate](tank-rates.md) took about 36 seconds. The two
-alternatives and both forecast clocks below run only in the host comparison.
-They have no effect on entities or alarms.
+alternative rates run only in the host comparison. They have no effect on
+entities or alarms. The comparison uses the monitor's
+[Time to Empty](reserve.md) calculation for each candidate.
 
 ## Reproduce the comparison
 

@@ -5,6 +5,7 @@ esphome:
     - tank_rate.h
     - rate_monitor.h
     - water_demand.h
+    - reserve_forecast.h
     - refill_levels.h
     - refill_cycle.h
     - refill_watch.h
@@ -31,13 +32,15 @@ esphome:
                          water_monitor::RefillCalibration::current(water_monitor::tank_volume(), cycle),
                          water_monitor::refill_storage());
           history.publish(*id(defender_last_successful_refill), *id(defender_refill_recovery_status));
-          const auto phase = cycle.off() ? water_monitor::RatePhase::Off : pressure.rate_phase(now);
-          if (monitor.poll(now, level, phase, pressure.attempt(), pressure.last_sample_ms(),
-                           watch.progress())) {
+          auto &forecast = water_monitor::reserve_forecast();
+          if (forecast.poll(monitor, now, level, cycle.rate_phase(pressure, now), pressure.attempt(),
+                            pressure.last_sample_ms(), watch.progress(), watch.effective_start_gal(),
+                            cycle.result().outcome == water_monitor::RefillOutcome::Interrupted)) {
             monitor.rates().publish(*id(tank_net_discharge), *id(defender_rate_measurement_window),
                                     *id(defender_rate_age), *id(defender_rate_estimation_method),
                                     *id(defender_rate_evidence));
             monitor.publish(*id(estimated_water_demand), *id(defender_production_assumed));
+            forecast.primary().publish(*id(defender_time_to_empty), *id(defender_forecast_status));
           }
   on_boot:
     - priority: 700
@@ -57,6 +60,9 @@ esphome:
             tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
             water_monitor::water_demand().restore(*id(defender_production_rate),
                                                  *id(defender_production_uncertainty));
+            auto &forecast = water_monitor::reserve_forecast();
+            forecast.delay.restore(*id(defender_expected_start_delay));
+            forecast.balance.restore(*id(defender_forecast_balance_tolerance));
 
 globals:
   - id: refill_clock_synced
@@ -74,6 +80,38 @@ time:
             id(refill_clock_synced) = id(refill_clock).utcnow().is_valid();
 
 number:
+  - platform: template
+    id: defender_expected_start_delay
+    name: Defender Expected Start Delay
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 600
+    step: 1
+    initial_value: 15
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::reserve_forecast().delay.edit(*id(defender_expected_start_delay), x);
+
+  - platform: template
+    id: defender_forecast_balance_tolerance
+    name: Defender Forecast Balance Tolerance
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/min
+    min_value: 0
+    max_value: 1
+    step: 0.05
+    initial_value: 0.30
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::reserve_forecast().balance.edit(*id(defender_forecast_balance_tolerance), x);
+
   - platform: template
     id: defender_start_volume
     name: Defender Start Volume
@@ -243,6 +281,11 @@ binary_sensor:
 
 text_sensor:
   - platform: template
+    id: defender_forecast_status
+    name: Defender Forecast Status
+    update_interval: never
+
+  - platform: template
     id: defender_refill_recovery_status
     name: Defender Refill Recovery Status
     entity_category: diagnostic
@@ -278,6 +321,14 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: template
+    id: defender_time_to_empty
+    name: Defender Time to Empty
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 3
+    update_interval: never
+
   - platform: template
     id: defender_last_successful_refill
     name: Defender Last Successful Refill
