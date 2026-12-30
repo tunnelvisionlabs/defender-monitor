@@ -33,7 +33,9 @@ class PressureStartup {
 
   // Call once per attempted conversion in the ESPHome main loop. Use actual
   // monotonic ms, including for missing data. All intervals tolerate wrap.
-  Event record(float psi, uint32_t now) {
+  // During a shutdown pause, keep the fixed low dwell rules but consume
+  // a qualifying rebound without opening a second startup trace.
+  Event record(float psi, uint32_t now, bool in_pause = false) {
     if (active_) {
       const uint32_t elapsed = now - start_;
       if (elapsed < kDurationMs) {
@@ -50,6 +52,10 @@ class PressureStartup {
     const bool normal = idle_.armed && psi >= kRisePsi;
     const bool retry = retry_enabled_ && residual_.armed && psi >= kRetryRisePsi;
     if (std::isfinite(psi) && (normal || retry)) {
+      if (in_pause) {
+        reset_idle();
+        return Event::None;
+      }
       active_ = true;
       retry_enabled_ = false;
       // Keep the preceding attempt readable while recording its retry.

@@ -127,6 +127,38 @@ fixed sample storage on ESP32, plus bookkeeping. Building a JSON response uses
 additional temporary memory. A newer shutdown replaces the buffer, and reboot
 clears it. Recording quality alone cannot identify a flush.
 
+## Interpreting the shutdown
+
+The first qualifying shutdown report starts the pause. All subsequent delays use
+that report as zero, even if pressure peaks later.
+
+- A likely flush needs a trough at or below 32 psi, then a rise of at least 10
+  psi from the trough to at least 35 psi. A **later** reading must reach 45 psi
+  within 5 s of the rise and within 20 s of shutdown. Both limits are inclusive.
+  For example, after 25 psi, a 38 psi report at +10 s followed by 53 psi at +11
+  s gives a 10 s delay and an 11 s confirmation offset. No fixed pause length
+  establishes a flush.
+- The first reading at or below 15 psi before confirmation indicates direct
+  decay and leaves the delay unknown. After confirmation it marks the end of
+  repressurization and preserves the measured delay.
+- A plateau, a missing trough, or an unconfirmed spike leaves the sequence
+  uncertain at 20 s. A failed conversion or a gap over 150 ms during the pause
+  also leaves it uncertain. A rebound during the pause consumes a pending start
+  trigger without counting another attempt. A fresh low dwell and rise can still
+  start a later attempt.
+
+Under **Configuration**, Flush Minimum Dip Pressure (32 psi) sets the highest
+qualifying trough. Flush Rebound Pressure (35 psi) and Flush Confirmation
+Pressure (45 psi) set the two endpoints. Idle Pressure Threshold (15 psi) must
+be below the dip limit. All accept 0–100 psi in half-psi steps, restore on boot,
+and apply on the next attempt. The 10 psi rebound rise stays fixed independently
+of Shutdown Pressure Rise. Idle applies only to the shutdown sequence. It leaves
+early collapse and retry arming limits unchanged.
+
+These rules have synthetic trace coverage. Compare local shutdown traces with
+the candidate limits before relying on the interpretation. Inlet pressure alone
+cannot determine tank level or why a refill stopped.
+
 ## Retrieve the latest traces
 
 After installing the firmware, open **Developer Tools → Actions** in Home

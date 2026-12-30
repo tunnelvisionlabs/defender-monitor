@@ -14,6 +14,10 @@ struct PressureSettings {
   float fault_surge = 50;
   float shutdown_threshold = 55;
   float shutdown_rise = 10;
+  float flush_dip = 32;
+  float flush_rebound = 35;
+  float flush_confirmation = 45;
+  float idle = 15;
 
   // Called synchronously from a non-optimistic template number's set_action.
   // Always report the accepted value, including after a rejected request.
@@ -35,20 +39,18 @@ struct PressureSettings {
   template<typename Number>
   void restore(Number &minimum_number, Number &collapse_number, Number &drop_number,
                Number &maximum_number, Number &surge_number, Number &threshold_number,
-               Number &rise_number) {
+               Number &rise_number, Number &dip_number, Number &rebound_number,
+               Number &confirmation_number, Number &idle_number) {
     *this = PressureSettings{};
-    if (valid_pair(minimum_number.state, collapse_number.state)) {
-      minimum = minimum_number.state;
-      collapse = collapse_number.state;
-    } else {
-      minimum_number.publish_state(minimum);
-      collapse_number.publish_state(collapse);
-    }
+    restore_pair(minimum_number, minimum, collapse_number, collapse);
     restore_one(drop_number, drop, 0.5f);
     restore_one(maximum_number, engagement_max);
     restore_one(surge_number, fault_surge);
     restore_one(threshold_number, shutdown_threshold, 30, 90);
     restore_one(rise_number, shutdown_rise, 0.5f);
+    restore_pair(dip_number, flush_dip, idle_number, idle);
+    restore_one(rebound_number, flush_rebound);
+    restore_one(confirmation_number, flush_confirmation);
   }
 
  private:
@@ -63,7 +65,19 @@ struct PressureSettings {
   bool valid() const {
     return valid_pair(minimum, collapse) && in_range(drop, 0.5f) &&
            in_range(engagement_max) && in_range(fault_surge) &&
-           in_range(shutdown_threshold, 30, 90) && in_range(shutdown_rise, 0.5f);
+           in_range(shutdown_threshold, 30, 90) && in_range(shutdown_rise, 0.5f) &&
+           valid_pair(flush_dip, idle) && in_range(flush_rebound) && in_range(flush_confirmation);
+  }
+
+  template<typename Number>
+  static void restore_pair(Number &high, float &upper, Number &low, float &lower) {
+    if (valid_pair(high.state, low.state)) {
+      upper = high.state;
+      lower = low.state;
+    } else {
+      high.publish_state(upper);
+      low.publish_state(lower);
+    }
   }
 
   template<typename Number>

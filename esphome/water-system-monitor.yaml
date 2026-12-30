@@ -9,6 +9,7 @@ esphome:
     - water-system-monitor/pressure_settings.h
     - water-system-monitor/pressure_recognition.h
     - water-system-monitor/pressure_shutdown.h
+    - water-system-monitor/pressure_flush.h
     - water-system-monitor/pressure_loop.h
     - water-system-monitor/pressure_trace_response.h
   on_boot:
@@ -20,7 +21,9 @@ esphome:
                 *id(startup_minimum_pressure), *id(startup_collapse_pressure),
                 *id(pump_engagement_pressure_drop), *id(pump_engagement_maximum_pressure),
                 *id(startup_fault_surge_pressure), *id(shutdown_pressure_threshold),
-                *id(shutdown_pressure_rise));
+                *id(shutdown_pressure_rise), *id(flush_minimum_dip_pressure),
+                *id(flush_rebound_pressure), *id(flush_confirmation_pressure),
+                *id(idle_pressure_threshold));
     - priority: -100
       then:
         - lambda: |-
@@ -206,6 +209,50 @@ number:
       - lambda: |-
           water_monitor::pressure_loop().settings().edit(
               *id(shutdown_pressure_rise), &water_monitor::PressureSettings::shutdown_rise, x);
+
+  - <<: *pressure_setting
+    id: flush_minimum_dip_pressure
+    name: Flush Minimum Dip Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 32
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(flush_minimum_dip_pressure), &water_monitor::PressureSettings::flush_dip, x);
+
+  - <<: *pressure_setting
+    id: flush_rebound_pressure
+    name: Flush Rebound Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 35
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(flush_rebound_pressure), &water_monitor::PressureSettings::flush_rebound, x);
+
+  - <<: *pressure_setting
+    id: flush_confirmation_pressure
+    name: Flush Confirmation Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 45
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(flush_confirmation_pressure), &water_monitor::PressureSettings::flush_confirmation, x);
+
+  - <<: *pressure_setting
+    id: idle_pressure_threshold
+    name: Idle Pressure Threshold
+    min_value: 0
+    max_value: 100
+    initial_value: 15
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(idle_pressure_threshold), &water_monitor::PressureSettings::idle, x);
 
 text_sensor:
   - platform: template

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pressure_flush.h"
 #include "pressure_recognition.h"
 #include "pressure_shutdown.h"
 #include "reporting_gate.h"
@@ -36,12 +37,20 @@ class PressureLoop {
     }
     latest_psi_ = psi;
     sampled_at_ = now;
-    const auto event = startup_.record(psi, now);
-    if (event == PressureStartup::Event::Started) attempt_ = settings_;
+    const auto event = startup_.record(psi, now, flush_.state == PressureFlush::State::Pause);
+    if (event == PressureStartup::Event::Started) {
+      attempt_ = settings_;
+      flush_ = {};
+    }
     recognition_.update(startup_, event, attempt_, now);
     const bool running = recognition_.state == StartupRecognition::State::Running;
     const bool was_shutdown = shutdown_.active();
     const bool trigger = shutdown_.record(psi, now, running ? startup_.number() : 0, attempt_);
+    if (trigger) {
+      flush_.begin(startup_.elapsed_ms(now));
+    } else {
+      flush_.observe(psi, shutdown_.elapsed_ms(now), attempt_);
+    }
     const bool valid = std::isfinite(psi);
     // Preserve immediate fault, recovery, and zero transitions. During a
     // capture, use elapsed slots so jitter cannot accumulate or cause replay.
@@ -69,6 +78,7 @@ class PressureLoop {
 
   const PressureStartup &startup() const { return startup_; }
   const PressureShutdown &shutdown() const { return shutdown_; }
+  const PressureFlush &flush() const { return flush_; }
   const StartupRecognition &recognition() const { return recognition_; }
   // Edit on the sampler loop. Each new rise freezes its own settings.
   PressureSettings &settings() { return settings_; }
@@ -93,6 +103,7 @@ class PressureLoop {
   uint32_t last_report_ = 0, last_slot_ = 0;
   PressureStartup startup_;
   PressureShutdown shutdown_;
+  PressureFlush flush_;
   PressureSettings settings_, attempt_;
   StartupRecognition recognition_;
   NumericReportGate gate_{60000, 1.0f};
