@@ -54,6 +54,13 @@ over 150 ms, invalid input, and setting changes restart the candidate. Once
 recognized, the same shutdown and rebound checks apply, and a direct low return
 can end the fill. A gap cannot establish a stop.
 
+While gathering evidence at boot, the monitor keeps up to one second of
+continuous pressure history for the shutdown rise. This includes the start of a
+multi-step rise. A level at the first qualifying surge can confirm the fill and
+freeze its outcome, even if the two readings arrive in separate passes. If
+filling is still unconfirmed then, a later level cannot use that surge or its
+high plateau to establish a stop.
+
 Both at boot and after a pressure gap, a level measured while pressure is still
 above 20 psi can confirm filling even if the next pressure drop reaches the
 monitor in the same pass. A level first measured at or after the drop to 20 psi

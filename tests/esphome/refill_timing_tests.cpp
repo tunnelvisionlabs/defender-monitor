@@ -138,8 +138,7 @@ static void an_ambiguous_endpoint_alone_cannot_cancel_an_earlier_deadline_or_ala
   }
 }
 
-static void direct_return(Stop stop, bool at_boot, int first_psi, bool together) {
-  CycleFake f;
+static void approach_drop(CycleFake &f, Stop stop, bool at_boot) {
   if (at_boot) {
     f.sample(40);
   } else {
@@ -148,6 +147,21 @@ static void direct_return(Stop stop, bool at_boot, int first_psi, bool together)
   }
   approach_stop(f, stop.gallons);
   f.sample(40);
+}
+
+static void check_retry(CycleFake &f, bool at_boot) {
+  // Residual pressure must allow a real retry even without a startup at boot.
+  assert(f.diag.attempt() == (at_boot ? 0u : 1u));
+  f.start();
+  f.engage();
+  f.run();
+  assert(f.diag.attempt() == (at_boot ? 1u : 2u) && f.result().sustained);
+  assert(f.watch.result().requested == true && f.watch.result().overdue == false);
+}
+
+static void direct_return(Stop stop, bool at_boot, int first_psi, bool together) {
+  CycleFake f;
+  approach_drop(f, stop, at_boot);
   // The level always arrives 1 ms before pressure falls. Only the
   // scheduling of the monitor pass changes between these two paths.
   if (together) {
@@ -164,14 +178,32 @@ static void direct_return(Stop stop, bool at_boot, int first_psi, bool together)
   }
   assert(f.result().recovered && f.result().endpoint_ms == f.now);
   check_low_return(f, stop, 3);
+  check_retry(f, at_boot);
+}
 
-  // Residual pressure must allow a real retry even without a startup at boot.
-  assert(f.diag.attempt() == (at_boot ? 0u : 1u));
-  f.start();
-  f.engage();
-  f.run();
-  assert(f.diag.attempt() == (at_boot ? 1u : 2u) && f.result().sustained);
-  assert(f.watch.result().requested == true && f.watch.result().overdue == false);
+static void only_levels_strictly_before_the_drop_can_prove_filling() {
+  for (bool boot : {true, false}) {
+    for (int psi : {7, 18}) {
+      // Sweep every ms since the previous conversion, through the first
+      // report after the drop. None of these cases involves a surge.
+      for (int offset = -49; offset <= 1; ++offset) {
+        for (auto stop : stops) {
+          CycleFake f;
+          approach_drop(f, stop, boot);
+          f.sample(psi, 50, stop.gallons, offset);
+          if (psi == 18) f.sample(7);
+          if (offset >= 0) {
+            assert(!f.result().recovered && !f.result().endpoint_ms);
+            continue;
+          }
+          assert(f.result().recovered && f.result().endpoint_ms == f.now);
+          check_low_return(f, stop, 0);
+          f.hold(7, 4000);
+          check_retry(f, boot);
+        }
+      }
+    }
+  }
 }
 
 static void a_level_before_a_pressure_drop_preserves_the_stop_and_next_retry() {
@@ -203,14 +235,69 @@ static void a_level_without_continuous_high_pressure_cannot_establish_a_boot_fil
   }
 }
 
-static void a_boot_fill_uses_the_pressure_before_the_final_report_to_detect_a_surge() {
-  CycleFake f;
-  f.sample(40);
-  approach_stop(f, 97.35);
-  f.sample(40);
-  f.sample(56, 50, 97.35, -1);
-  assert(f.result().state == OperatingState::WaitingForFlush && f.result().endpoint_ms == f.now);
-  assert(f.result().outcome == RefillOutcome::Completed && f.diag.attempt() == 0);
+static void a_boot_fill_freezes_the_first_supported_surge_before_a_long_flush() {
+  enum Timing { Separate, Together, Tied, PressureFirst };
+  for (int age_ms : {50, 100, 1000, 1050}) {
+    for (auto timing : {Separate, Together, Tied, PressureFirst}) {
+      CycleFake f;
+      f.sample(40);
+      approach_stop(f, 97.35);
+      // Only 40 psi can support the 10 psi rise to 56. The final level
+      // first establishes filling 1 ms before the surge or exactly at it.
+      if (age_ms == 50) f.sample(40);
+      else f.hold(49, age_ms - 50);
+      if (timing == Separate) {
+        f.observe(97.35, 49);
+        f.sample(56, 1);
+      } else if (timing == PressureFirst) {
+        f.sample(56);
+        f.observe(97.35);
+      } else {
+        f.sample(56, 50, 97.35, timing == Tied ? 0 : -1);
+      }
+      assert(f.result().recovered && f.diag.attempt() == 0);
+      if (age_ms > 1000) {
+        assert(f.result().state == OperatingState::Running && !f.result().endpoint_ms);
+        continue;
+      }
+      const auto stop = f.now;
+      assert(f.result().state == OperatingState::WaitingForFlush && f.result().endpoint_ms == stop);
+      assert(f.result().outcome == RefillOutcome::Completed);
+      f.hold(25, 9950);
+      f.sample(38);
+      f.hold(46, 1000);
+      assert(f.result().state == OperatingState::Flushing);
+      // Flush withdrawals outlive the 90 s high evidence. They cannot
+      // turn the witnessed completion into an interruption alarm.
+      for (int i = 1; i <= 34; ++i) {
+        f.hold(46, 3000);
+        f.observe(97.35 - 0.06 * i);
+      }
+      f.sample(7);
+      f.hold(7, 21000);
+      assert(f.cycle.off() && f.result().endpoint_ms == stop);
+      assert(f.result().outcome == RefillOutcome::Completed);
+      assert(f.watch.result().requested == false && f.watch.result().overdue == false);
+      assert(f.diag.attempt() == 0 && !f.pressure.shutdown().trace().number);
+    }
+  }
+}
+
+static void late_or_discontinuous_evidence_cannot_date_a_boot_stop_on_a_plateau() {
+  enum Case { Late, PressureGap, Invalid, NewSeries };
+  for (auto test : {Late, PressureGap, Invalid, NewSeries}) {
+    CycleFake f;
+    f.sample(40);
+    approach_stop(f, 97.35);
+    f.sample(test == Invalid ? NAN : 49);
+    if (test == NewSeries) ++f.level.series;
+    f.sample(56, test == PressureGap ? 151 : 50, 97.35, test == Late ? 1 : 0);
+    assert(!f.result().endpoint_ms);
+    // A repeated high is still part of the original surge.
+    f.sample(56, test == Late ? 49 : 50);
+    assert(!f.result().endpoint_ms && f.diag.attempt() == 0);
+    assert(!f.result().recovered);
+  }
 }
 
 int main() {
@@ -218,7 +305,9 @@ int main() {
   a_late_level_or_a_new_gap_still_requires_normal_grace();
   an_ambiguous_endpoint_alone_cannot_cancel_an_earlier_deadline_or_alarm();
   a_level_before_a_pressure_drop_preserves_the_stop_and_next_retry();
+  only_levels_strictly_before_the_drop_can_prove_filling();
   a_level_without_continuous_high_pressure_cannot_establish_a_boot_fill();
-  a_boot_fill_uses_the_pressure_before_the_final_report_to_detect_a_surge();
+  a_boot_fill_freezes_the_first_supported_surge_before_a_long_flush();
+  late_or_discontinuous_evidence_cannot_date_a_boot_stop_on_a_plateau();
   std::puts("Refill timing scenarios passed");
 }

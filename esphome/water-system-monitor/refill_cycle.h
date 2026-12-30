@@ -141,25 +141,31 @@ class RefillCycle {
     if (valid) {
       const bool before = conversion && fresh && *observation < at;
       const bool between = before && !gap && sample_ && *observation >= *sample_;
-      const bool covered = between && radar_high_pressure(previous_psi_);
+      const bool covered = between && previous_high_;
       if (between) {
         accept(level);
         // A later pressure drop can end the high interval in this same
         // pass. First let the last supported report establish filling.
-        if (covered) recover_if_rising(previous_psi_, *sample_);
+        if (covered) recover_if_rising(level, *sample_);
       }
       if (conversion) {
+        // A tied level may arrive in a separate pass. Once the next
+        // conversion arrives, an unconfirmed surge ends this candidate.
+        if (candidate_surge_) candidate_ = candidate_surge_ = false;
         const bool later = fresh && *observation > at;
         const auto &current = later ? level_ : level;
         on_pressure(diag, pressure, current, fresh && *observation == at);
       }
       if (can_recover_ && !candidate_ && radar_high_pressure(diag.sample_psi()) && !lost) {
         candidate_ = true;
+        candidate_surge_ = false;
         // A gap restarts evidence collection, not a numbered attempt.
         // Only a missed startup lacks settings frozen at the rise.
         if (!attempt_) {
           settings_ = pressure.settings();
           freeze_threshold();
+          rise_ = {};
+          rise_.observe(diag.sample_psi(), at, true, settings_);
         }
         // A radar report can precede this conversion within one pass.
         // Keep its own time only if pressure was already supported then.
@@ -168,10 +174,10 @@ class RefillCycle {
         if (conversion && fresh && *observation <= at) accept(level);
       }
       if (fresh && (!conversion || *observation > at)) accept(level);
-      if (fresh && !before) recover_if_rising(diag.sample_psi(), at);
+      if (fresh && !before) recover_if_rising(level, at);
     }
     sample_ = at;
-    previous_psi_ = valid ? diag.sample_psi() : NAN;
+    previous_high_ = valid && radar_high_pressure(diag.sample_psi());
     level_ = level;
   }
 
@@ -220,19 +226,20 @@ class RefillCycle {
     result_ = {};
   }
 
-  // Use the pressure conversion supporting this level. For a missed
-  // startup it also supplies the first baseline for a shutdown surge.
-  void recover_if_rising(float psi, uint64_t at) {
-    if (!candidate_ || !levels_.rising()) return;
+  void recover_if_rising(const TankLevel &level, uint64_t at) {
+    if (!candidate_) return;
+    // A later report cannot prove a fill through a surge already seen.
+    if (candidate_surge_ && level.observed_at_ms != at) {
+      candidate_ = false;
+      return;
+    }
+    if (!levels_.rising()) return;
     lost_fill_idle_.reset();
     candidate_ = can_recover_ = false;
     active_ = engaged_ = true;
     result_ = {State::Running, Outcome::InProgress, std::nullopt, true};
     recovered_flush_ = {};
-    if (!attempt_) {
-      rise_ = {};
-      rise_.observe(psi, at, true, settings_);
-    }
+    if (candidate_surge_) begin_recovered_flush(at, level);
   }
 
   void finish(uint64_t at, const TankLevel &level) {
@@ -267,6 +274,10 @@ class RefillCycle {
       lost_fill_idle_.reset();
     }
     if (!can_recover_ || !radar_high_pressure(diag.sample_psi())) candidate_ = false;
+    // Without a startup trace, accumulate the same bounded rise history
+    // while waiting for the radar. A surge alone never establishes a stop.
+    if (candidate_ && !attempt_)
+      candidate_surge_ = rise_.observe(diag.sample_psi(), at, true, settings_);
 
     if (!engaged_ && (phase == Phase::Engaged || phase == Phase::Running)) {
       active_ = true;
@@ -334,13 +345,19 @@ class RefillCycle {
     }
   }
 
+  void begin_recovered_flush(uint64_t at, const TankLevel &level) {
+    finish(at, level);
+    recovered_flush_.begin(0);
+    result_.state = result_.outcome == Outcome::Interrupted ? State::Fault : State::WaitingForFlush;
+  }
+
   // A direct low return can end either kind of recovered fill. Only a
   // fill without a witnessed startup needs a separate surge detector.
   void observe_recovered(uint64_t at, float psi, const TankLevel &level) {
     if (active_) {
       if (!attempt_ && rise_.observe(psi, at, true, settings_)) {
-        finish(at, level);
-        recovered_flush_.begin(0);
+        begin_recovered_flush(at, level);
+        return;
       } else if (psi <= settings_.idle) {
         finish(at, level);
         result_.state = State::Idle;
@@ -377,7 +394,7 @@ class RefillCycle {
   double high_ = NAN, last_full_ = 0, last_tolerance_ = 0;
   double attempt_full_ = 0, attempt_tolerance_ = 0;
   bool active_ = false, engaged_ = false, can_recover_ = true, candidate_ = false;
-  float previous_psi_ = NAN;
+  bool previous_high_ = false, candidate_surge_ = false;
   bool off_ = false;
 };
 
