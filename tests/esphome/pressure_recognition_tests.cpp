@@ -85,6 +85,24 @@ static void fault_estimate_precedes_both_confirmation_and_peak() {
   assert(!r.loop.startup().summary().complete);  // Coverage has a tighter gap limit.
 }
 
+static void returning_to_baseline_leaves_a_later_surge_its_own_confirmation_window() {
+  for (bool transient : {false, true}) {
+    Replay r;
+    const auto &result = r.loop.recognition();
+    r.through(4950, 38);
+    r.through(5000, 28);
+    r.through(6350, 35);
+    r.through(6400, transient ? 41 : 35);
+    r.through(6950, 35);
+    r.through(7450, 49);
+    r.through(7500, 51);
+    assert(result.state == State::Engaged && result.onset_ms == -1 && result.confirmed_ms == -1);
+    r.through(7550, 51);
+    assert(result.state == State::FaultSurge && result.engagement_ms == 5000);
+    assert(result.onset_ms == 6950 && result.confirmed_ms == 7550);
+  }
+}
+
 static void broken_pairs_and_late_highs_cannot_confirm_a_surge() {
   enum Scenario { Below, Invalid, TooFarApart, PastWindow, PastDeadline };
   for (auto scenario : {Below, Invalid, TooFarApart, PastWindow, PastDeadline}) {
@@ -98,6 +116,12 @@ static void broken_pairs_and_late_highs_cannot_confirm_a_surge() {
     if (scenario == TooFarApart) r.next = 8000;
     r.through(r.next, 51);
     assert(r.loop.recognition().state != State::FaultSurge);
+    if (scenario == PastDeadline) {
+      // The rise at 6600 ms never returned to baseline. The high plateau
+      // cannot start a second deadline using the 40 psi readings.
+      r.through(7700, 51);
+      assert(r.loop.recognition().state != State::FaultSurge);
+    }
     r.through(15000, 10);
     assert(r.loop.recognition().state == State::Uncertain);
   }
@@ -144,6 +168,7 @@ int main() {
   engagement_requires_a_recent_baseline_drop_and_endpoint();
   deep_dip_and_one_high_sample_allow_stable_recovery();
   fault_estimate_precedes_both_confirmation_and_peak();
+  returning_to_baseline_leaves_a_later_surge_its_own_confirmation_window();
   broken_pairs_and_late_highs_cannot_confirm_a_surge();
   missing_recovery_samples_require_fresh_evidence();
   a_residual_retry_uses_the_new_fault_threshold_and_fresh_offsets();

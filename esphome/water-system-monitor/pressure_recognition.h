@@ -53,9 +53,10 @@ class StartupRecognition {
       } else if (psi <= settings.engagement_max &&
                  baseline(capture, 600, [&](float p) {
                    return p >= settings.minimum && p - psi >= settings.drop;
-                 }) >= 0) {
+                 })) {
         state = State::Engaged;
         engagement_ms = ms;
+        before_rise_ = sample;
         trough_ = psi;
       }
       return;
@@ -64,19 +65,27 @@ class StartupRecognition {
     if (psi < trough_) trough_ = psi;
     if (ms < 6000) return;
     if (ms <= 8000) {
-      if (rise_ms_ >= 0 && ms - rise_ms_ > 1000) rise_ms_ = high_ms_ = -1;
-      // Latch the first sharp step. Later steps toward the peak must not
-      // move the estimated shutdown or restart its confirmation deadline.
-      if (rise_ms_ < 0) {
-        before_rise_ms_ = baseline(capture, 250, [&](float p) { return psi - p >= 5; });
-        if (before_rise_ms_ >= engagement_ms) rise_ms_ = ms;
+      // A return to baseline ends this step. Only observations from
+      // that return onward may support a new rise. Expiry alone must
+      // never restart the deadline on a continuing multi-step surge.
+      if (rise_ms_ >= 0 && psi <= before_rise_.psi) {
+        rise_ms_ = high_ms_ = -1;
+        before_rise_ = sample;
+      } else if (rise_ms_ < 0) {
+        const auto *prior = baseline(capture, 250, [&](float p) { return psi - p >= 5; });
+        if (prior && prior->offset_ms >= before_rise_.offset_ms) {
+          before_rise_ = *prior;
+          rise_ms_ = ms;
+        }
       }
-      if (rise_ms_ >= 0) {
+      if (rise_ms_ >= 0 && ms - rise_ms_ <= 1000) {
         if (high_ms_ >= 0 && ms > high_ms_ && high_pair) {
-          decide(State::FaultSurge, before_rise_ms_, ms);
+          decide(State::FaultSurge, before_rise_.offset_ms, ms);
           return;
         }
         high_ms_ = psi >= settings.fault_surge ? ms : -1;
+      } else {
+        high_ms_ = -1;
       }
     }
     if (ms >= 8000) observe_recovery(psi, ms, settings);
@@ -86,17 +95,18 @@ class StartupRecognition {
   // Use the closest supporting sample. A baseline can precede the start
   // of the endpoint window, but never straddle a failed or missed reading.
   template<typename Predicate>
-  static int32_t baseline(const PressureStartup &capture, int32_t window, Predicate matches) {
+  static const PressurePoint *baseline(const PressureStartup &capture, int32_t window,
+                                       Predicate matches) {
     size_t i = capture.size() - 1;
     const int32_t end = capture.point(i).offset_ms;
     while (i > 0) {
       const auto &p = capture.point(i - 1);
       if (p.offset_ms < 0 || end - p.offset_ms > window ||
           capture.point(i).offset_ms - p.offset_ms > 150 || !std::isfinite(p.psi)) break;
-      if (p.offset_ms < end && matches(p.psi)) return p.offset_ms;
+      if (p.offset_ms < end && matches(p.psi)) return &p;
       --i;
     }
-    return -1;
+    return nullptr;
   }
 
   void break_sequence() {
@@ -128,7 +138,8 @@ class StartupRecognition {
   }
 
   bool pressurized_ = false;
-  int32_t previous_ms_ = 0, before_rise_ms_ = -1, rise_ms_ = -1, high_ms_ = -1, stable_ms_ = -1;
+  PressurePoint before_rise_{};
+  int32_t previous_ms_ = 0, rise_ms_ = -1, high_ms_ = -1, stable_ms_ = -1;
   float trough_ = NAN, low_ = NAN, high_ = NAN;
 };
 

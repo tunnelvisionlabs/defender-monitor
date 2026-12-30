@@ -57,7 +57,9 @@ recording continues independently of the decision.
   consecutive readings of at least 50 psi, at most 350 ms apart, must confirm it
   within 1 s of the rise and by 8 s. The first may be the rise itself. Estimate
   shutdown at the closest qualifying pre-rise sample and record the second high
-  as confirmation. Later peaks cannot move either time.
+  as confirmation. Returning to or below the pre-rise pressure before
+  confirmation lets a separate rise qualify. A continuing surge keeps the first
+  step's onset and one-second deadline, even if pressure rises in stages.
 - For sustained running, require engagement and a full second from 8 s onward at
   or above the startup minimum and at least 5 psi above the dip, with at most 3
   psi between extremes. This provisional stability check rejects isolated
