@@ -24,7 +24,8 @@ divider to be present. Both analog channels use single-ended measurements.
   unknown and the latch clears. Validity and zero transitions report
   immediately.
   [Startup and retry capture](water-system-monitor/startup-capture.md) adds 100
-  ms live reporting slots, two buffered traces, and summary diagnostics.
+  ms live reporting slots, two buffered traces, summary diagnostics, and locally
+  adjustable startup recognition.
 - **Conductivity** is sampled every second and reports a 0.5 µS/cm change or a
   60 s refresh. A recorder voltage at or below 5 mV, above 10 V, or missing for
   5 s yields an unknown reading. The voltage diagnostic reports the
@@ -89,11 +90,11 @@ cmake --build .cache/wm-host
 ctest --test-dir .cache/wm-host --output-on-failure
 ```
 
-The five suites exercise the production headers with synthetic UART frames,
+The host suites exercise the production headers with synthetic UART frames,
 voltages, and timestamps. They cover decoding, distance reporting, pressure
-conversion and gating, startup and retry capture, and JSON trace responses.
-Physical wiring, actual sampling cadence, and Home Assistant delivery require
-separate checks.
+conversion and gating, startup and retry capture, recognition, pressure
+settings, and JSON trace responses. Physical wiring, actual sampling cadence,
+and Home Assistant delivery require separate checks.
 
 To validate and compile a private node deliberately, substitute the path to its
 entry file in the following example. These commands leave the device alone.

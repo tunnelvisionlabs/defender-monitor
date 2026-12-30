@@ -38,6 +38,44 @@ attempt that never reaches 5 psi will not trigger a capture.
   Last Pressure Startup entities retain the preceding result while Recording and
   update together at the end.
 
+## Local startup interpretation
+
+The sampler evaluates each conversion, including readings between live reports.
+These provisional signatures use elapsed time from the observed rise. The 15 s
+recording continues independently of the decision.
+
+- Before 4 s, reaching 30 psi and then falling to 15 psi or less suggests an
+  early collapse. Both the estimated and decision times use the low reading.
+- From 4 through 6 s, a drop of at least 10 psi from at least 30 psi to at most
+  28 psi in 600 ms suggests engagement. The endpoint dates engagement. The
+  baseline can precede 4 s. Even a deep dip here can be normal.
+- After engagement, from 6 through 8 s, look for a 5 psi rise within 250 ms. Two
+  consecutive readings of at least 50 psi, at most 350 ms apart, must confirm it
+  within 1 s of the rise and by 8 s. The first may be the rise itself. Estimate
+  shutdown at the closest qualifying pre-rise sample and record the second high
+  as confirmation. Later peaks cannot move either time.
+- For sustained running, require engagement and a full second from 8 s onward at
+  or above the startup minimum and at least 5 psi above the dip, with at most 3
+  psi between extremes. This provisional stability check rejects isolated
+  spikes. The first stable reading dates recovery, and the end of that second
+  confirms it.
+
+Invalid conversions and gaps over 150 ms interrupt pending evidence, except for
+the explicit 350 ms allowance between consecutive confirming highs. Recognition
+can resume on fresh evidence. Without a supported result by the end of capture,
+the outcome is uncertain. A decision already reached survives later data loss,
+even when the recording is Incomplete.
+
+Under **Configuration**, change Startup Minimum Pressure (30), Startup Collapse
+Pressure (15), Pump Engagement Pressure Drop (10), Pump Engagement Maximum
+Pressure (28), and Startup Fault Surge Pressure (50). Values use 0.5 psi steps
+from 0 through 100 psi. The drop must be positive and collapse must be below the
+minimum. Invalid edits retain the previous values. Accepted edits show
+immediately and take effect at the next capture, including retries. ESPHome
+restores saved values locally on boot, using defaults for absent or invalid
+settings. Allow the ESPHome preferences write interval before power loss. Start
+and retry arming use their fixed limits above.
+
 ## Reading the result
 
 Times are seconds from the observed rise. Each time window includes its start

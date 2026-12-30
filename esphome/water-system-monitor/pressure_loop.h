@@ -1,6 +1,6 @@
 #pragma once
 
-#include "pressure_startup.h"
+#include "pressure_recognition.h"
 #include "reporting_gate.h"
 
 namespace water_monitor {
@@ -36,6 +36,8 @@ class PressureLoop {
     latest_psi_ = psi;
     sampled_at_ = now;
     const auto event = startup_.record(psi, now);
+    if (event == PressureStartup::Event::Started) attempt_ = settings_;
+    recognition_.update(startup_, event, attempt_, now);
     const bool valid = std::isfinite(psi);
     // Preserve immediate fault, recovery, and zero transitions. During a
     // capture, use elapsed slots so jitter cannot accumulate or cause replay.
@@ -58,6 +60,9 @@ class PressureLoop {
   }
 
   const PressureStartup &startup() const { return startup_; }
+  const StartupRecognition &recognition() const { return recognition_; }
+  // Edit on the sampler loop. Each new rise freezes its own settings.
+  PressureSettings &settings() { return settings_; }
 
   // Read on the sampler's loop. A held HA value may be almost a minute old.
   // Consider the local pressure unknown after three missed 50 ms intervals.
@@ -78,6 +83,8 @@ class PressureLoop {
   bool reported_ = false, last_valid_ = false;
   uint32_t last_report_ = 0, last_slot_ = 0;
   PressureStartup startup_;
+  PressureSettings settings_, attempt_;
+  StartupRecognition recognition_;
   NumericReportGate gate_{60000, 1.0f};
 };
 

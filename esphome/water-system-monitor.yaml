@@ -5,14 +5,24 @@ esphome:
     - water-system-monitor/reporting_gate.h
     - water-system-monitor/radar_reporting.h
     - water-system-monitor/pressure_startup.h
+    - water-system-monitor/pressure_settings.h
+    - water-system-monitor/pressure_recognition.h
     - water-system-monitor/pressure_loop.h
     - water-system-monitor/pressure_trace_response.h
   on_boot:
-    priority: -100
-    then:
-      - lambda: |-
-          id(startup_count).publish_state(0);
-          id(startup_status).publish_state("Waiting");
+    # Template numbers load at priority 800. Validate related values together.
+    - priority: 700
+      then:
+        - lambda: |-
+            water_monitor::pressure_loop().settings().restore(
+                *id(startup_minimum_pressure), *id(startup_collapse_pressure),
+                *id(pump_engagement_pressure_drop), *id(pump_engagement_maximum_pressure),
+                *id(startup_fault_surge_pressure));
+    - priority: -100
+      then:
+        - lambda: |-
+            id(startup_count).publish_state(0);
+            id(startup_status).publish_state("Waiting");
 
 esp32:
   board: esp32dev
@@ -101,6 +111,69 @@ binary_sensor:
       inverted: true
     filters:
       - delayed_on_off: 50ms
+
+number:
+  - <<: &pressure_setting
+      platform: template
+      entity_category: config
+      mode: box
+      unit_of_measurement: psi
+      step: 0.5
+      restore_value: true
+      update_interval: never
+    id: startup_minimum_pressure
+    name: Startup Minimum Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 30
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(startup_minimum_pressure), &water_monitor::PressureSettings::minimum, x);
+
+  - <<: *pressure_setting
+    id: startup_collapse_pressure
+    name: Startup Collapse Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 15
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(startup_collapse_pressure), &water_monitor::PressureSettings::collapse, x);
+
+  - <<: *pressure_setting
+    id: pump_engagement_pressure_drop
+    name: Pump Engagement Pressure Drop
+    min_value: 0.5
+    max_value: 100
+    initial_value: 10
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(pump_engagement_pressure_drop), &water_monitor::PressureSettings::drop, x);
+
+  - <<: *pressure_setting
+    id: pump_engagement_maximum_pressure
+    name: Pump Engagement Maximum Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 28
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(pump_engagement_maximum_pressure), &water_monitor::PressureSettings::engagement_max, x);
+
+  - <<: *pressure_setting
+    id: startup_fault_surge_pressure
+    name: Startup Fault Surge Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 50
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(startup_fault_surge_pressure), &water_monitor::PressureSettings::fault_surge, x);
 
 text_sensor:
   - platform: template
