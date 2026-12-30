@@ -71,8 +71,15 @@ class RefillWatch {
       // The pump may have stopped while a source was missing. Resume an
       // existing deadline as-is, but never join a pre-gap stop to a later
       // low reading to manufacture a short interruption deadline.
-      if (requested_.value_or(false) && !due_) watch_after_gap_ = true;
+      if (stop_pending_ && requested_.value_or(false) && !due_) watch_after_gap_ = true;
       if (run.outcome == RefillOutcome::Interrupted) interrupted_at_ = run.endpoint_ms;
+    }
+    // Remember what a later gap could hide. An outstanding request can
+    // outlive an ambiguous but witnessed stop. A gap during idle cannot
+    // turn that request into an overdue refill above the start level.
+    if (valid) {
+      stop_pending_ = run.state == OperatingState::Running ||
+                      (run.outcome == RefillOutcome::Interrupted && !cycle.off());
     }
     supported_ = valid;
     last_ = at;
@@ -184,7 +191,7 @@ class RefillWatch {
   uint32_t attempt_ = 0, revision_ = 0, series_ = 0;
   double start_gal_ = 0;
   bool supported_ = false, awaiting_level_ = false, latched_ = false, interrupted_ = false;
-  bool watch_after_gap_ = false;
+  bool stop_pending_ = false, watch_after_gap_ = false;
 };
 
 inline RefillWatch &refill_watch() {

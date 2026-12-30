@@ -123,9 +123,9 @@ static void retries_and_lost_inputs_preserve_the_original_alarm_until_recovery()
   expect(f, Reason::None);
 }
 
-static void filling(CycleFake &f) {
+static void filling(CycleFake &f, double initial = 65) {
   f.idle();
-  f.observe(65);
+  f.observe(initial);
   f.start();
   f.engage();
   f.run();
@@ -211,6 +211,52 @@ static void a_pre_gap_high_pair_cannot_corroborate_a_lone_high_at_shutdown() {
   assert(f.result().endpoint_ms == f.now && f.result().outcome == Outcome::Unknown);
 }
 
+static void an_idle_radar_gap_after_an_observed_stop_waits_for_the_next_low_draw() {
+  enum Case { Continuous, Missing, NewSeries };
+  for (auto test : {Continuous, Missing, NewSeries}) {
+    CycleFake f;
+    filling(f, 95.95);
+    f.observe(96.70);
+    f.hold(40, 3000);
+    f.observe(96.85);
+    f.hold(40, 2950);
+    f.sample(60, 50, 97);
+    const auto stop = f.now;
+    f.hold(25, 3000);
+    f.sample(15);
+    f.idle();
+    f.observe(97);
+    f.hold(0, 60000);
+    f.observe(97);
+    assert(f.cycle.off() && f.result().high_idle && f.result().outcome == Outcome::Unknown);
+    expect(f, Reason::None);
+
+    if (test == Missing) {
+      f.observe(NAN);
+      expect(f, Reason::Unknown, NAN, false);
+    }
+    f.hold(0, 3000);
+    // A break can also end before the reader publishes an unavailable level.
+    if (test == NewSeries) ++f.level.series;
+    f.observe(97);
+    expect(f, Reason::None);
+    for (int i = 0; i < 2; ++i) {
+      f.hold(0, 60000);
+      f.observe(97);
+      expect(f, Reason::None);
+    }
+    assert(f.result().endpoint_ms == stop && f.result().outcome == Outcome::Unknown);
+    for (int tenths = 969; tenths > 400; --tenths) {
+      f.hold(0, 1000);
+      f.observe(tenths / 10.0);
+    }
+    expect(f, Reason::None);
+    f.hold(0, 1000);
+    f.observe(40);
+    expect(f, Reason::AwaitingStart, 120);
+  }
+}
+
 static void an_unobserved_stop_above_start_gets_a_fresh_normal_watch() {
   for (bool pressure : {false, true}) {
     CycleFake f;
@@ -266,6 +312,7 @@ int main() {
   fresh_filling_after_a_pressure_gap_can_complete_without_a_false_alarm();
   pressure_alone_after_a_gap_cannot_clear_a_latched_alarm();
   a_pre_gap_high_pair_cannot_corroborate_a_lone_high_at_shutdown();
+  an_idle_radar_gap_after_an_observed_stop_waits_for_the_next_low_draw();
   an_unobserved_stop_above_start_gets_a_fresh_normal_watch();
   interruption_requires_the_stop_and_low_to_be_on_the_same_side_of_the_gap();
   std::puts("Refill gap scenarios passed");

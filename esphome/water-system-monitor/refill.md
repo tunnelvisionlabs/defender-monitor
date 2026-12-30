@@ -125,6 +125,10 @@ cause and zero countdown. If a fill was active without a deadline and returns
 off after a gap, a fresh normal watch begins. Only a newly supported premature
 stop and low return can establish interruption grace.
 
+An outage that begins during idle after an observed but ambiguous stop preserves
+the request without starting a countdown above the start volume. A later draw to
+the start volume still starts normal grace.
+
 If a pressure gap breaks a confirmed run, the monitor can recognize ongoing
 filling again from the same 20–45 s rise test used after boot. The new interval
 must supply its own pressure, level gain, and endpoint observations. A steady
