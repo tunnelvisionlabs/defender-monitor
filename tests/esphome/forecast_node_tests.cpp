@@ -1,4 +1,5 @@
 #include "forecast_node.h"
+#include "loss_monitor.h"
 
 using namespace water_monitor;
 
@@ -31,6 +32,39 @@ static void an_ordinary_draw_changes_assumptions_at_the_first_eligible_start_lev
   assert(node.level.available_gallons <= 40 && node.level.available_gallons > 39.99998);
   assert(node.watch.progress() == RefillProgress::Pending && node.watch.result().remaining_s == 120);
   node.client.expect("expected_refill", 19.625, "depleting", 8);
+}
+
+static void a_verified_refill_after_an_ambiguous_stop_restores_idle_estimates() {
+  ForecastNode node;
+  start_running(node);
+  node.advance(1000, 40, 96.8);
+  node.advance(6000, 40, 97.1);
+  node.step(60);
+  node.advance(3000, 0);
+  assert(node.result().outcome == RefillOutcome::Unknown);
+  node.advance(1000, 0, 39);
+  assert(node.watch.progress() == RefillProgress::Pending);
+
+  start_running(node);
+  node.advance(1000, 40, 97.1);
+  node.advance(6000, 40, 97.4);
+  node.step(60);
+  node.advance(3000, 0);
+  assert(node.result().outcome == RefillOutcome::Completed);
+  assert(node.watch.progress() == RefillProgress::Clear);
+  LossMonitor loss;
+  Entity<bool> active;
+  Entity<float> minutes;
+  for (int ms = 0; ms <= 300000; ms += 50) {
+    if (ms % 60000 == 0) node.step(0, node.distance(97.4));
+    else node.step(0);
+    loss.update(node.now, node.level, node.diag, node.cycle, node.watch);
+  }
+  loss.publish(active, minutes);
+  assert(active.state && minutes.state == 5);
+  slope(node, 0, 90, 5);
+  assert(std::abs(node.demand.result().gpm - 5) < 0.0001);
+  node.client.expect("expected_refill", 30, "depleting", 18);
 }
 
 static void current_loss_and_the_household_draw_diverge_during_production() {
@@ -149,6 +183,7 @@ static void reconnect_reads_the_missed_retry_and_then_the_change_to_net_filling(
 
 int main() {
   an_ordinary_draw_changes_assumptions_at_the_first_eligible_start_level();
+  a_verified_refill_after_an_ambiguous_stop_restores_idle_estimates();
   current_loss_and_the_household_draw_diverge_during_production();
   an_overdue_low_return_supports_both_clocks_but_a_flush_only_supports_net_loss();
   unchanged_level_loss_of_pressure_and_empty_have_distinct_native_results();

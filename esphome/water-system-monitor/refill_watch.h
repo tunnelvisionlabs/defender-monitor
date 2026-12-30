@@ -111,7 +111,9 @@ class RefillWatch {
         resolve(true);
       } else {
         if (!requested_.value_or(false) && run.high_idle) resolve(false);
-        if (!requested_.value_or(false) && level.available_gallons <= start_gal_)
+        // Sustained filling leaves Requested on without a timer. An
+        // inconclusive stop cannot excuse a later low level indefinitely.
+        if (!due_ && !latched_ && level.available_gallons <= start_gal_)
           arm(start_grace.value(), Reason::AwaitingStart);
         if (cycle.off() && run.outcome == RefillOutcome::Interrupted && run.endpoint_ms &&
             run.endpoint_ms != interrupted_at_) {

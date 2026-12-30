@@ -70,6 +70,11 @@ keeps the request on until completion. After a break the monitor requires 15
 fresh seconds of supported running. A corroborated fill already underway at boot
 also establishes a request without a start deadline.
 
+If the stop is ambiguous, the outcome stays unknown and the request stays on. A
+later supported level at or below the start volume starts normal grace when no
+deadline or alarm is pending. The ambiguous stop alone cannot start the shorter
+interruption timer.
+
 **Defender Refill Overdue** can stay on while the operating state shows a retry
 starting. The first confirmed low return after a premature stop arms
 interruption grace, including above the start volume. A fault surge alone does

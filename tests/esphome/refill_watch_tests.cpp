@@ -213,6 +213,60 @@ static void only_a_supported_short_stop_at_65_gallons_arms_interruption_on_decay
   }
 }
 
+static void a_lone_high_endpoint_cannot_silence_the_next_low_water_watch() {
+  for (bool high_idle : {false, true}) {
+    CycleFake f;
+    clear_baseline(f);
+    f.sample(0, 50, 40);
+    f.start();
+    f.engage();
+    f.run();
+    expect(f, true, false, Reason::None);
+
+    // Fill at 3 gal/min. The final 96.70, 96.85, 97.00 gal reports
+    // support neither completion nor an interruption at shutdown.
+    for (int i = 5; i < 380; ++i) {
+      f.observe(40 + 0.15 * i);
+      f.hold(40, i == 379 ? 2950 : 3000);
+    }
+    f.sample(60, 50, 97);
+    const auto stop = f.now;
+    assert(f.result().endpoint_ms == stop && f.result().outcome == Outcome::Unknown);
+    f.hold(25, 3000);
+    f.sample(15);
+    f.idle();
+    expect(f, true, false, Reason::None);
+    if (high_idle) {
+      f.observe(97);
+      f.hold(0, 60000);
+      f.observe(97);
+    }
+    assert(f.result().high_idle == high_idle);
+    expect(f, true, false, Reason::None);
+
+    // The outstanding request has no deadline until the new draw reaches
+    // 40 gal. Repeated low readings must not move that deadline.
+    for (int tenths = 969; tenths >= 400; --tenths) {
+      f.hold(0, 1000);
+      f.observe(tenths / 10.0);
+      if (tenths > 400) expect(f, true, false, Reason::None);
+    }
+    expect(f, true, false, Reason::AwaitingStart, 120);
+    f.hold(0, 10000);
+    f.observe(39);
+    f.hold(0, 50000);
+    f.observe(39);
+    f.hold(0, 59000);
+    expect(f, true, false, Reason::AwaitingStart, 1);
+    f.hold(0, 1000);
+    expect(f, true, true, Reason::FailedToStart, 0);
+    f.observe(39);
+    f.hold(0, 60000);
+    expect(f, true, true, Reason::FailedToStart, 0);
+    assert(f.result().endpoint_ms == stop && f.result().outcome == Outcome::Unknown);
+  }
+}
+
 int main() {
   cold_idle_needs_two_fresh_highs_before_a_partial_draw_is_known_clear();
   crossing_again_and_client_absence_cannot_extend_a_pending_start();
@@ -221,5 +275,6 @@ int main() {
   a_fault_above_start_waits_for_low_and_a_second_collapse_cannot_restart_grace();
   recovery_or_completion_at_expiry_wins_and_late_completion_clears_the_alarm();
   only_a_supported_short_stop_at_65_gallons_arms_interruption_on_decay();
+  a_lone_high_endpoint_cannot_silence_the_next_low_water_watch();
   std::puts("Refill request and deadline scenarios passed");
 }
