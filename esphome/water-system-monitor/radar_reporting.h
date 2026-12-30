@@ -121,6 +121,8 @@ class RadarReportGate {
       // Count each decoded frame once, even if several arrive together or
       // the distance repeats. The idle history capacity does not limit this.
       fill_sum_mm_ += mm;
+      if (!fill_count_ || mm < fill_min_mm_) fill_min_mm_ = mm;
+      if (!fill_count_ || mm > fill_max_mm_) fill_max_mm_ = mm;
       ++fill_count_;
     } else {
       observe_idle(mm, now);
@@ -154,6 +156,7 @@ class RadarReportGate {
       averaging_ = filling;
       count_ = 0;
       if (filling) {
+        previous_fill_mm_ = NAN;
         start_fill_window(now);
       } else if (fresh && latest_valid_) {
         observe_idle(latest_mm_, last_frame_at_);
@@ -164,11 +167,14 @@ class RadarReportGate {
     if (fresh && (!available || restart)) return publish(mm, now);
     if (averaging_) {
       if (now - fill_start_ < kFillMs) return std::nullopt;
-      const auto samples = fill_count_;
-      const auto sum = fill_sum_mm_;
+      const float current = fresh && fill_count_ ? fill_mean_mm() : NAN;
       start_fill_window(now);
-      if (!fresh || !samples) return std::nullopt;
-      return publish(static_cast<float>(sum) / samples, now);
+      // Only overlap consecutive supported windows. Reusing the blended
+      // report here would give old frames an unbounded influence.
+      const float previous = previous_fill_mm_;
+      previous_fill_mm_ = current;
+      if (!std::isfinite(current)) return std::nullopt;
+      return publish(std::isfinite(previous) ? (2 * current + previous) / 3 : current, now);
     }
     if (!fresh) return std::nullopt;
     const float level_change = level_change_mm(mm);
@@ -194,6 +200,14 @@ class RadarReportGate {
   }
 
  private:
+  float fill_mean_mm() const {
+    // Remove one sample from each tail, at most 10% per side. Sparse
+    // windows (including 1 Hz Modbus) keep every conversion.
+    if (fill_count_ < 10) return static_cast<float>(fill_sum_mm_) / fill_count_;
+    const auto sum = fill_sum_mm_ - fill_min_mm_ - fill_max_mm_;
+    return static_cast<float>(sum) / (fill_count_ - 2);
+  }
+
   void start_fill_window(uint32_t now) {
     fill_start_ = now;
     fill_sum_mm_ = 0;
@@ -234,6 +248,8 @@ class RadarReportGate {
   uint32_t held_since_ = 0, reported_at_ = 0;
   uint32_t fill_start_ = 0, fill_count_ = 0, last_frame_at_ = 0;
   uint64_t fill_sum_mm_ = 0;
+  uint16_t fill_min_mm_ = 0, fill_max_mm_ = 0;
+  float previous_fill_mm_ = NAN;
   RadarCoverage coverage_;
   uint16_t latest_mm_ = 0;
   bool received_ = false, have_frame_ = false, restart_ = false, latest_valid_ = false;

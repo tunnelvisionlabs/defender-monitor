@@ -182,7 +182,7 @@ static void immediate_rules_win_when_the_average_is_due_even_across_wrap() {
   }
 }
 
-static void filling_reports_all_filtered_frames_once_per_three_seconds() {
+static void filling_blends_only_two_adjacent_blocks_even_across_wrap() {
   static RadarReportGate gate;
   static water_monitor::RadarFrameRate rate;
   bench::Ld8001hReader reader([](const bench::RadarObservation &frame, uint32_t at, bool gap) {
@@ -210,8 +210,11 @@ static void filling_reports_all_filtered_frames_once_per_three_seconds() {
     if (!reader.take_observation(now, obs)) continue;
     const auto r = gate.report(20.01f, now);
     if (!t) expect(r, 0.810f);
-    else if (t == 3000) expect(r, 0.8015f);
-    else if (t == 6000 || t == 9000) expect(r, 0.7865f);
+    // Trimming leaves 26 base frames and two excursions. Only the
+    // second publication mixes bases, with twice the weight on 785.
+    else if (t == 3000) expect(r, 0.800f + 0.030f / 28);
+    else if (t == 6000) expect(r, 0.790f + 0.030f / 28);
+    else if (t == 9000) expect(r, 0.785f + 0.030f / 28);
     else assert(!r);
   }
   assert(rate.last().frames == 100 && rate.last().valid == 100 && rate.last().hz() == 10);
@@ -220,22 +223,58 @@ static void filling_reports_all_filtered_frames_once_per_three_seconds() {
   expect(step(gate, 0.787f, start + 12000, 20), 0.787f);
 }
 
-static void fill_mean_weights_frames_equally_and_skips_cached_or_invalid_values() {
+static void dense_blocks_count_repeats_and_silence_clears_overlap() {
   RadarReportGate gate;
   expect(start_reporting(gate, 0.900f, 0, 30), 0.900f);
-  // A dense group exceeds the 64-point idle history. The later frame
-  // must have exactly the same weight as each member of that group.
-  for (uint32_t t = 1; t <= 99; ++t) gate.sample(0.800f, t, false);
+  // A dense group exceeds the 64-point idle history. After trimming,
+  // the remaining 900 mm reading has the same weight as each repeat.
+  for (uint32_t t = 1; t <= 98; ++t) gate.sample(0.800f, t, false);
   assert(!gate.report(30, 1000));
   assert(!gate.report(30, 2000));
   gate.sample(NAN, 2700, false);
-  expect(step(gate, 0.900f, 3000, 30), 0.801f);
+  gate.sample(0.900f, 2900, false);
+  expect(step(gate, 0.900f, 3000, 30), 0.800f + 0.100f / 98);
   assert(!step(gate, 0.850f, 4000, 30));
   assert(!gate.report(30, 5000));
   assert(!gate.report(30, 6000));  // No fresh frame at the deadline.
   assert(!step(gate, 0.820f, 6500, 30));
   assert(!step(gate, 0.830f, 8000, 30));
   expect(step(gate, 0.840f, 9000, 30), 0.830f);
+}
+
+static void trim_requires_ten_valid_frames_and_removes_one_of_each_extreme() {
+  for (int n : {9, 10}) {
+    RadarReportGate gate;
+    expect(start_reporting(gate, 0.800f, 0, 30), 0.800f);
+    for (int i = 1; i < n; ++i) gate.sample(i == 1 ? 0.700f : 0.800f, i * 300, false);
+    gate.sample(NAN, 2800, false);
+    expect(step(gate, 0.990f, 3000, 30), n == 9 ? 0.810f : 0.800f);
+  }
+}
+
+static void overlap_survives_one_miss_but_never_crosses_a_mode_change_or_loss() {
+  RadarReportGate gate;
+  expect(start_reporting(gate, 0.800f, 0, 30), 0.800f);
+  for (int t = 1000; t <= 6000; t += 1000) {
+    // A pressurized flush can still have real drawdown.
+    float mm = t <= 3000 ? 800 : t == 5000 ? NAN : 830;
+    auto report = step(gate, mm / 1000, t, 30);
+    if (t == 3000) expect(report, 0.800f);
+    else if (t == 6000) expect(report, 0.820f);
+    else assert(!report);
+  }
+  assert(!gate.report(NAN, 7000));  // Pressure alone adds no observation.
+  assert(!step(gate, 0.850f, 8000, 30));
+  assert(!step(gate, 0.850f, 9000, 30));
+  assert(!step(gate, 0.850f, 10000, 30));
+  expect(step(gate, 0.850f, 11000, 30), 0.850f);
+  assert(!step(gate, NAN, 12000, 30));
+  assert(std::isnan(step(gate, NAN, 13000, 30).value()));
+  assert(!step(gate, 0.700f, 14000, 30));
+  expect(step(gate, 0.700f, 15000, 30), 0.700f);
+  assert(!step(gate, 0.700f, 16000, 30));
+  assert(!step(gate, 0.700f, 17000, 30));
+  expect(step(gate, 0.700f, 18000, 30), 0.700f);
 }
 
 static void loss_recovery_and_pressure_transitions_clear_incomplete_windows() {
@@ -279,8 +318,10 @@ static void frame_rate_distinguishes_invalid_frames_from_no_input() {
 int main() {
   idle_drawdown_reports_immediately_and_a_small_rebound_is_held();
   idle_rules_apply_at_or_below_twenty_and_without_pressure();
-  filling_reports_all_filtered_frames_once_per_three_seconds();
-  fill_mean_weights_frames_equally_and_skips_cached_or_invalid_values();
+  filling_blends_only_two_adjacent_blocks_even_across_wrap();
+  dense_blocks_count_repeats_and_silence_clears_overlap();
+  trim_requires_ten_valid_frames_and_removes_one_of_each_extreme();
+  overlap_survives_one_miss_but_never_crosses_a_mode_change_or_loss();
   loss_recovery_and_pressure_transitions_clear_incomplete_windows();
   frame_rate_distinguishes_invalid_frames_from_no_input();
   pressure_decisions_use_fresh_samples_even_when_ha_has_not_updated();

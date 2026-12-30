@@ -33,9 +33,9 @@ divider to be present. Both analog channels use single-ended measurements.
   5 s yields an unknown reading. The voltage diagnostic reports the
   reconstructed recorder voltage. Loop voltage, loop current, and recorder
   voltage refresh every 60 s and report validity changes.
-- **Radar** averages every valid filtered frame in three-second windows above 20
-  psi. Otherwise, a falling water level reports at the next check. Only small
-  apparent refills are held. See the
+- **Radar** blends consecutive three-second averages above 20 psi and trims
+  isolated extremes when enough frames arrive. Otherwise, a falling water level
+  reports at the next check. Only small apparent refills are held. See the
   [distance rules, frame rate, and paired trace actions](water-system-monitor/radar-reporting.md).
   Gallons, TDS, and other derived entities are outside the package.
 

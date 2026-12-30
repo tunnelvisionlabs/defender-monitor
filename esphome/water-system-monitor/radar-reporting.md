@@ -61,22 +61,29 @@ two distinct arrivals within 3 s, the distance stays unavailable.
 
 ## Above 20 psi
 
-The ESP32 starts a new window on entering this mode. At the first check after 3
-seconds it publishes the arithmetic mean of **every valid filtered frame**
-received since the window opened. At 10 Hz this is about 30 frames. Each frame
-counts once, even if its value repeats. A cached observation adds no weight. The
-windows do not overlap. The mean retains fractional millimetres and becomes the
-next reference. Both rising and falling levels use this rule, including changes
-of 10 mm or more.
+The monitor reports every 3 s while the stream remains supported. It starts a
+new block on entering this mode. A block closes at the first check at least 3 s
+later. Each valid filtered frame counts once, including repeats. Invalid and
+cached values add no weight.
 
-An isolated invalid frame is skipped, including at a check when the window still
-has enough support. A window with no fresh valid frame at its closing check
-produces no report. A pressure change to 20 psi or below, or to unknown, cancels
-averaging and restores the normal rules at that check. Permeate flushes above 20
-psi also use averaging.
+1. With 10 or more valid frames, remove one lowest and one highest reading. This
+   trims at most 10% from either end and limits the effect of a single spike.
+   Smaller blocks keep every reading, including typical 1 Hz Modbus data.
+2. Average the remaining frames. Report the first block mean directly.
+3. Thereafter report two thirds of the new mean plus one third of the previous
+   block mean. Use the previous **unblended** mean so an older block drops out
+   completely. The weights apply per block even if frame counts differ.
 
-For example, 27 frames at 800 mm and 3 at 815 mm give 801.5 mm. The live entity
-receives 0.8015 m. Home Assistant may round for display.
+For example, 27 frames at 800 mm and 3 at 815 mm leave 26 at 800 and 2 at 815.
+The first report is about 0.801071 m. The published value retains fractional
+millimetres and becomes the reference for low-pressure reporting. Home Assistant
+may round to the entity's three decimal places in metres.
+
+A closing check without a new valid frame skips publication and clears the
+overlap. Loss of confidence, a stale gap, or pressure dropping to 20 psi or
+below or becoming unknown also clears the history. Inlet pressure cannot tell
+which way the water is moving. The same rule covers a pressurized flush, a draw
+during refill, and changes of 10 mm or more in either direction.
 
 ## At or below 20 psi, or unknown pressure
 
@@ -104,6 +111,84 @@ Once the minute elapses, each filtered frame received within the last 5 seconds
 contributes once to the mean. The buffer holds 64 frames, allowing for about 50
 at the radar's usual 10 Hz. If pressure rises above 20 psi, the ESP32 clears the
 hold and begins a new 3-second window.
+
+## Measuring noise and delay
+
+Run `.cache/wm-host/radar_averaging_tests trace` after the
+[host build](../README.md#build-and-test-without-a-device). The
+[replay](../../tests/esphome/radar_averaging_tests.cpp) uses the same synthetic
+10 Hz filtered distances rounded to millimetres for every method. It checks
+production reports against an independent calculation, using only frames through
+each check. Every method publishes at 3 s intervals above 20 psi. The optional
+trace prints each distance and its change per second alongside the known
+trajectory. A positive slope means drawdown.
+
+### Steady refill
+
+Seven 90 s runs combine a −0.5 mm/s distance trend with ±4 mm ripple at periods
+of 1.7, 2, 2.6, 3.9, 5.2, 6.6, and 8 s. Each run scores 28 reports from 9 s
+onward. A reversal is any positive slope. Bias and scatter are the mean and
+population standard deviation of distance error at publication time. Ranges
+below span the seven periods. The last column uses separate quiet runs with a
+single +90 mm spike every 15 s. All methods reported constant quiet water
+exactly without spikes.
+
+| Rule                              | Reversals in 196 intervals | Bias (mm) | Scatter (mm) | Worst spike error (mm) |
+| --------------------------------- | -------------------------: | --------: | -----------: | ---------------------: |
+| Previous 3 s mean                 |                         49 | 0.67–0.80 |    0.32–2.23 |                    3.0 |
+| Trim one per end, 3 s             |                         51 | 0.67–0.80 |    0.34–2.28 |                      0 |
+| Reject over 10 mm from 3 s median |                         49 | 0.67–0.80 |    0.32–2.23 |                      0 |
+| Equal-weight 6 s mean             |                          7 | 1.43–1.50 |    0.01–0.85 |                    1.5 |
+| Selected 2:1 trimmed blend        |                         16 | 1.19–1.26 |    0.26–1.12 |                      0 |
+
+The blend reduced scatter at every tested period but increased lag. With 2 s
+ripple it eliminated all 14 reversals. With 8 s ripple, 7 of 11 remained. A 6 s
+mean suppressed more reversals at greater cost in response time. Adjacent
+blended estimates share a block. Even with independent equal-variance block
+errors, their correlation is 0.4, compared with 0.5 for equal weights.
+Publication frequency therefore overstates how often all the evidence changes.
+
+### Response to a change
+
+Each clean transition starts at 30 s plus one of 30 offsets from 0 to 2.9 s. The
+first response crosses halfway from the old slope to the new one. Settling
+starts when the slope stays within 0.15 mm/s of the new rate through 90 s. This
+tolerance is below one third of the smallest tested change. Cells show the worst
+**first response / settling delay** in seconds across offsets.
+
+| Distance slope (mm/s)        |  Previous |      Trim | Median rejection |  Equal 6 s |   Selected |
+| ---------------------------- | --------: | --------: | ---------------: | ---------: | ---------: |
+| Small draw, 0 to +0.5        | 6.0 / 6.4 | 6.0 / 6.4 |        6.0 / 6.4 |  7.3 / 8.5 |  6.5 / 8.0 |
+| Refill to draw, −0.5 to +2.5 | 5.9 / 8.0 | 5.9 / 7.9 |        5.9 / 8.0 | 7.4 / 10.6 | 6.7 / 10.3 |
+| Stop, +2 to 0                | 5.7 / 7.7 | 5.7 / 7.7 |        5.7 / 7.7 | 7.2 / 10.2 |  6.7 / 9.7 |
+| Slower refill, −1.5 to −0.5  | 5.8 / 7.2 | 5.8 / 7.2 |        5.8 / 7.2 |  7.3 / 9.6 |  6.6 / 9.0 |
+| Pressurized flush, 0 to +1   | 5.8 / 7.2 | 5.8 / 7.1 |        5.8 / 7.2 |  7.3 / 9.5 |  6.6 / 9.0 |
+
+For the clean cases the design budget allows two reports plus a check (7 s) for
+first response and one extra publication beyond the previous worst settling
+delay (11 s total). The 2:1 blend met both limits while cutting reversals by
+more than half. Equal weighting missed the first limit.
+
+Here the real draw starts at 31.5 s. Each pair shows **distance in mm / slope
+over the last 3 s in mm/s**. At 33 s both estimates still suggest refill.
+
+| Time (s) |      Reference |       Previous |       Selected |
+| -------: | -------------: | -------------: | -------------: |
+|       30 | 785.00 / −0.50 | 785.67 / −0.56 | 786.23 / −0.52 |
+|       33 | 788.00 / +1.00 | 785.53 / −0.04 | 785.56 / −0.22 |
+|       36 | 795.50 / +2.50 | 792.00 / +2.16 | 789.83 / +1.42 |
+|       39 | 803.00 / +2.50 | 799.50 / +2.50 | 797.00 / +2.39 |
+|       42 | 810.50 / +2.50 | 807.00 / +2.50 | 804.50 / +2.50 |
+
+With 2 s ripple added to that reversal, neither method settled within the same
+tolerance by 90 s. Trimming can also hide a genuine one-frame excursion.
+Physical ripple, filter lag, and Home Assistant delivery timing remain
+unmeasured. These slopes evaluate the estimator only. Tank calibration and
+demand estimation stay downstream.
+
+The example ESP32 build allocates 1,096 bytes for the reporting gate, up from
+1,088. Tracking the sum, count, two extremes, and previous mean takes constant
+space regardless of how many frames arrive.
 
 ## Check the received frame rate
 
