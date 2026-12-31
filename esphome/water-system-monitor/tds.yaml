@@ -40,5 +40,5 @@ sensor:
     icon: mdi:water-outline
     unit_of_measurement: ppm
     state_class: measurement
-    accuracy_decimals: 3
+    accuracy_decimals: 1
     update_interval: never
