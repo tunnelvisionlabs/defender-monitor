@@ -16,7 +16,11 @@ interruption continues to show fault through a flush or low return. The
 independent Pressure Phase shows the underlying sequence.
 
 **Defender Refill Outcome** changes to `in_progress` on each new attempt. At the
-first supported shutdown trigger or direct return to idle, the monitor freezes
+first supported shutdown trigger or direct return to idle, the monitor records
+the stop time. It includes a supported level stamped in that same millisecond,
+even when pressure arrives first. The decision can wait until the next loop to
+include that reading. No provisional completion, interruption, or overdue alarm
+is published or saved while the decision is pending. The outcome then freezes as
 `completed`, `interrupted`, or `unknown`. A later peak or withdrawal during
 flushing cannot revise the decision. A confirmed rebound starts flushing, direct
 decay skips it, and an unresolved plateau leaves the state unknown. Invalid

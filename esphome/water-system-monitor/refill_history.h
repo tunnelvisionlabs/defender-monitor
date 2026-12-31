@@ -92,15 +92,20 @@ class RefillHistory {
     status_ = watch.live() ? Status::Live : reconciled_ ? Status::WaitingForInputs : restored_;
 
     const auto &run = cycle.result();
+    // Preserve the tank geometry at the trigger across a later edit while
+    // waiting for a possible tied report. This does not queue a write.
+    if (cycle.pending_stop() && !stop_calibration_) stop_calibration_ = calibration;
     if (run.outcome == RefillOutcome::Completed && run.endpoint_ms &&
         run.endpoint_ms != endpoint_) {
       endpoint_ = run.endpoint_ms;
       utc_.reset();
+      if (stop_calibration_) calibration = *stop_calibration_;
       calibration.full_tenths = std::lround(cycle.attempt_full() * 10);
       calibration.tolerance_tenths = std::lround(cycle.attempt_tolerance() * 10);
       identity_ = calibration;
       pending_ = true;
     }
+    if (!cycle.pending_stop()) stop_calibration_.reset();
     if (endpoint_ && !utc_ && utc_seconds && now_ms >= *endpoint_) {
       const auto elapsed = static_cast<int64_t>((now_ms - *endpoint_) / 1000);
       if (history_utc_valid(*utc_seconds - elapsed)) {
@@ -134,6 +139,7 @@ class RefillHistory {
   std::optional<uint64_t> endpoint_;
   std::optional<int64_t> utc_;
   RefillCalibration identity_{};
+  std::optional<RefillCalibration> stop_calibration_;
   Status restored_ = Status::WaitingForInputs, status_ = Status::WaitingForInputs;
   bool pending_ = false, reconciled_ = false;
 };

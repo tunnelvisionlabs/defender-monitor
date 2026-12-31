@@ -156,6 +156,8 @@ static void uncorroborated_or_broken_support_leaves_completion_unknown() {
       f.observe(97);
       f.hold(40, 5950);
       f.sample(60);
+      ++f.now;
+      f.update();  // No tied report arrived to corroborate the cached high.
     } else {
       f.observe(97);
       f.hold(40, 3000);
@@ -182,6 +184,13 @@ static void shutdown_requires_recent_evidence_and_freezes_before_an_unresolved_p
     f.observe(97);
     f.hold(40, age - 50);
     f.sample(60);
+    const auto stop = f.now;
+    assert(!f.result().endpoint_ms);
+    ++f.now;
+    f.update();
+    // The six-second cutoff still uses the pressure time, even though
+    // the monitor waited for a possible report in the same millisecond.
+    assert(f.result().endpoint_ms == stop);
     const auto result = age == 6000 ? Outcome::Completed : Outcome::Unknown;
     expect(f, State::WaitingForFlush, result);
     f.hold(55, 20000);
@@ -223,6 +232,9 @@ static void a_direct_low_return_can_end_a_run_without_a_surge() {
   f.observe(97);
   f.hold(7, 2050);
   assert(f.pressure.flush().state == Flush::None);
+  const auto stop = f.now;
+  f.sample(7);  // The next conversion also settles an unmatched low.
+  assert(f.result().endpoint_ms == stop);
   expect(f, State::Idle, Outcome::Completed);
 }
 

@@ -56,6 +56,20 @@ class RefillWatch {
     const bool geometry = level.revision != revision_;
     const bool gap = geometry || level.series != series_ ||
                      sampled - last_pressure_ > PressureLoop::kFreshMs;
+    // If the next pass brings a later event, settle the stop first. The
+    // elapsed clock and grace settings are still those of the low return.
+    if (pending_ && run.endpoint_ms &&
+        (sampled != *run.endpoint_ms || level.observed_at_ms != run.endpoint_ms)) {
+      seen_endpoint_ = run.endpoint_ms;
+      if (supported_) {
+        accept_endpoint(run);
+        stop_pending_ = run.outcome == RefillOutcome::Interrupted && !pending_->off;
+        if (run.outcome == RefillOutcome::Interrupted && pending_->off)
+          interrupt(run, pending_->grace);
+      }
+    }
+    const double grace = pending_ && pending_->off ? pending_->grace : interruption_grace.value();
+    pending_.reset();
     if (geometry) awaiting_level_ = true;
     if (fresh) {
       start_gal_ = start.value();
@@ -83,15 +97,8 @@ class RefillWatch {
     // Remember what a later gap could hide. An outstanding request can
     // outlive an ambiguous but witnessed stop. A gap during idle cannot
     // turn that request into an overdue refill above the start level.
-    if (valid) {
-      // Process a proven earlier recovery before the stop, even if we
-      // never saw InProgress. A tie can establish a request but cannot
-      // cancel an existing deadline or alarm without verified completion.
-      if (completion)
-        resolve(false);
-      else if (new_endpoint && run.recovered &&
-               (run.recovered_at_ms < *run.endpoint_ms || (!due_ && !latched_)))
-        resolve(true);
+    if (valid && !cycle.pending_stop()) {
+      if (new_endpoint) accept_endpoint(run);
       stop_pending_ = run.state == OperatingState::Running ||
                       (run.outcome == RefillOutcome::Interrupted && !cycle.off());
     }
@@ -120,6 +127,12 @@ class RefillWatch {
       return;
     }
 
+    // Wait for a possible tied level before acting on this stop, but
+    // always account for elapsed time and any break in recovery above.
+    if (cycle.pending_stop()) {
+      pending_ = PendingStop{cycle.off(), grace};
+      return;
+    }
     if (!completion) {
       const bool recovered = run.sustained && recovery_start_ && sampled - *recovery_start_ >= 15000;
       if (recovered || (run.recovered && run.outcome == RefillOutcome::InProgress)) {
@@ -132,17 +145,18 @@ class RefillWatch {
             !cycle.awaiting_surge_level(now))
           arm(start_grace.value(), Reason::AwaitingStart);
         if (cycle.off() && run.outcome == RefillOutcome::Interrupted && run.endpoint_ms &&
-            run.endpoint_ms != interrupted_at_) {
-          interrupted_at_ = run.endpoint_ms;
-          interrupted_ = true;
-          arm(interruption_grace.value(), Reason::StoppedBeforeFull);
-        }
+            run.endpoint_ms != interrupted_at_)
+          interrupt(run, grace);
         if (watch_after_gap_ && cycle.off() && !due_)
           arm(start_grace.value(), Reason::AwaitingStart);
       }
     }
 
     if (due_ && elapsed_ >= *due_) {
+      // Radar can also run first. A completion at this exact deadline
+      // must win before the alarm becomes visible even for one pass.
+      if (!latched_ && elapsed_ == *due_ && run.sustained &&
+          level.observed_at_ms == now && sampled < now) return;
       latched_ = true;
       if (reason_ == Reason::AwaitingStart) reason_ = Reason::FailedToStart;
     }
@@ -174,6 +188,26 @@ class RefillWatch {
   }
 
  private:
+  struct PendingStop {
+    bool off;
+    double grace;
+  };
+
+  // A tied report establishes a request but only completion or a strictly
+  // earlier recovery can cancel an existing deadline or alarm.
+  void accept_endpoint(const CycleResult &run) {
+    if (run.outcome == RefillOutcome::Completed)
+      resolve(false);
+    else if (run.recovered && (run.recovered_at_ms < *run.endpoint_ms || (!due_ && !latched_)))
+      resolve(true);
+  }
+
+  void interrupt(const CycleResult &run, double grace) {
+    interrupted_at_ = run.endpoint_ms;
+    interrupted_ = true;
+    arm(grace, Reason::StoppedBeforeFull);
+  }
+
   void resolve(bool filling) {
     requested_ = filling;
     latched_ = interrupted_ = watch_after_gap_ = false;
@@ -193,6 +227,7 @@ class RefillWatch {
   }
 
   WatchResult result_;
+  std::optional<PendingStop> pending_;
   std::optional<bool> requested_;
   Reason reason_ = Reason::Unknown;
   std::optional<uint64_t> due_, recovery_start_, seen_endpoint_, interrupted_at_, observation_;
