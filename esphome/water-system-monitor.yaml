@@ -162,6 +162,7 @@ binary_sensor:
 number:
   - <<: &pressure_setting
       platform: template
+      icon: mdi:gauge
       entity_category: config
       mode: box
       unit_of_measurement: psi
@@ -295,32 +296,39 @@ text_sensor:
       update_interval: never
     id: pressure_boot_id
     name: Pressure Boot ID
+    icon: mdi:identifier
 
   - <<: *pressure_text
     id: pressure_phase
     name: Pressure Phase
+    icon: mdi:pulse
 
   - <<: *pressure_text
     id: pressure_startup_result
     name: Pressure Startup Result
+    icon: mdi:clipboard-play-outline
 
   - <<: *pressure_text
     id: last_startup_result
     name: Last Pressure Startup Result
+    icon: mdi:clipboard-text-clock-outline
 
   - <<: *pressure_text
     id: pressure_shutdown_result
     name: Pressure Shutdown Result
+    icon: mdi:clipboard-text-outline
 
   - platform: template
     id: startup_status
     name: Pressure Startup Capture
+    icon: mdi:waveform
     entity_category: diagnostic
     update_interval: never
 
   - platform: template
     id: radar_protocol
     name: Radar Protocol
+    icon: mdi:radar
     entity_category: diagnostic
     update_interval: never
 
@@ -429,6 +437,7 @@ sensor:
   - platform: template
     id: startup_count
     name: Pressure Startup Count Since Boot
+    icon: mdi:counter
     entity_category: diagnostic
     accuracy_decimals: 0
     update_interval: never
@@ -436,6 +445,7 @@ sensor:
   - platform: template
     id: last_startup_number
     name: Last Pressure Startup Number
+    icon: mdi:numeric
     entity_category: diagnostic
     accuracy_decimals: 0
     update_interval: never
@@ -549,6 +559,7 @@ sensor:
   - platform: template
     id: startup_valid
     name: Last Pressure Startup Valid Samples
+    icon: mdi:check-circle-outline
     entity_category: diagnostic
     accuracy_decimals: 0
     update_interval: never
@@ -556,6 +567,7 @@ sensor:
   - platform: template
     id: startup_invalid
     name: Last Pressure Startup Invalid Samples
+    icon: mdi:close-circle-outline
     entity_category: diagnostic
     accuracy_decimals: 0
     update_interval: never
