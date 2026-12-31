@@ -2,8 +2,9 @@
 
 The implemented path is native camera acquisition on the recorded XIAO ESP32S3
 Sense / OV3660 profile. It supplies raw frames and USB diagnostics. The separate
-[Round Display preview](preview-and-optics.md) consumes those frames.
-Calibration, recognition, Wi-Fi, MQTT, and OTA remain separate work.
+[Round Display preview](preview-and-optics.md) consumes those frames. The
+separate [calibration owner](calibration.md) now applies camera controls between
+frame leases. Recognition, MQTT, and OTA remain separate work.
 
 Firmware compilation, 28 host scenarios, cold startup, and a five-minute
 camera-only capture trial have passed on the supplied assembly. The measured
@@ -53,6 +54,16 @@ while recording failures. `ready` means initialization succeeded; it does not
 establish freshness. Reading progress or printing a log does not renew an
 acquisition timestamp.
 
+Explicit control writes validate the pinned sensor timing range, verify manual
+register readback, and attempt restoration on failure. A failed restoration
+makes controls invalid and blocks acquisition until repaired. Each attempted
+write starts a control generation. Any queued pre-write frame and two distinct
+post-write sources are discarded with `ESP_ERR_NOT_FINISHED`, without counting
+them as capture failures. Delivered frames identify their control generation.
+This is a bounded settling policy; its optical effect still needs physical
+verification. Cached automatic values remain driver codes rather than measured
+exposure/gain. No calibration storage is opened by the camera component itself.
+
 ## Bring-up targets and resource bounds
 
 These choices are inputs to physical evaluation, not measurements or a Home
@@ -83,8 +94,8 @@ display connections there. The reported KE switches remain unchanged. See the
 
 ## Local diagnostics
 
-Startup logs identify the project/version, build-hash prefix, SDK, chip model
-and revision, SDK-reported flash size, PSRAM size, free memory, reset reason,
+Startup logs identify the project/version, full ELF SHA-256, SDK, chip model and
+revision, SDK-reported flash size, PSRAM size, free memory, reset reason,
 expected board profile, actual detected sensor PID, and boot session. They do
 not log MAC addresses, credentials, images, or household configuration.
 
@@ -96,6 +107,10 @@ frames and interval microseconds, not the nominal pacing delay.
 
 Raw logs contain runtime session data and belong in ignored `local/` storage.
 Only sanitized results should be published in an issue or report.
+
+With [USB inspection](usb-inspection.md), routine logs are separately framed
+diagnostics. Use its `inspect` command for current capture/settings/progress; a
+text-only terminal no longer shows the normal application reports.
 
 ## Physical results: 2026-11-09
 
@@ -131,7 +146,7 @@ bring-up. No physical camera fault was induced; init/capture failure, stale
 input, and slow-consumer behavior have host SDK-boundary coverage. Voltage,
 current, ambient temperature, and component temperature were not measured.
 
-## Physical acceptance procedure and remaining checks
+## Capture bench procedure
 
 Use an explicitly authorized target and the exact built images. Routine builds,
 host tests, and CI do not select, reset, flash, or provision hardware.
@@ -150,9 +165,6 @@ host tests, and CI do not select, reset, flash, or provision hardware.
 4. Record acquisition/init failure behavior and gaps separately from the host
    simulations. No camera-disconnection or live-installation manipulation is
    part of automatic checks.
-5. Keep image visibility/segment discernibility and camera/display coexistence
-   unverified until preview/optical work exercises them. Keep all unperformed
-   checks explicitly open.
 
 References:
 [pinned camera driver](https://github.com/espressif/esp32-camera/tree/v2.1.9),

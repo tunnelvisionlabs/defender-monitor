@@ -5,6 +5,7 @@
 
 #include "esp_err.h"
 #include "monitor_camera.h"
+#include "monitor_image_region.h"
 
 #define MONITOR_PREVIEW_WIDTH 192U
 #define MONITOR_PREVIEW_HEIGHT 144U
@@ -87,3 +88,28 @@ void monitor_preview_step(void);
 
 /** Thread-safe snapshot from task context; NULL is invalid argument. */
 esp_err_t monitor_preview_get_status(monitor_preview_status_t *status);
+
+/** Thread-safe task-context copy of redacted uppercase network feedback.
+ * Lines are truncated to 24 characters; address punctuation is supported.
+ * No allocation/I/O, no source freshness change, and no camera image cropping.
+ */
+void monitor_preview_set_network(const char *state, const char *detail);
+
+/** Camera-owner task only, between submissions. NULL target disables alignment;
+ * otherwise target is a validated native 320x240 rectangle (minimum 4x4), and
+ * title is a borrowed label copied to 24 characters. Crop with context, preserve
+ * aspect ratio, and enlarge by the largest whole-number zoom that fits the
+ * preview. Center the crop with black margins; oversized crops are reduced by
+ * nearest neighbor. Reflect X for USB down and draw expected segment
+ * quadrilaterals when supplied, otherwise a region rectangle. Segments are
+ * copied; only set bits are drawn. Quads must be strictly convex, disjoint inside the target,
+ * and use native pixel centers. No unlit-segment geometry is inferred here.
+ * Clears queued images when changing the view; never alters an in-flight DMA
+ * canvas or source freshness. The overlay is guidance, not alignment scoring.
+ */
+esp_err_t monitor_preview_set_alignment(const monitor_panel_rect_t *target,
+                                       const monitor_panel_segments_t *segments, const char *title);
+/** Camera-owner task: copy a short calibration status for subsequent frames.
+ * Empty/NULL retains the ordinary preview title. No I/O or freshness renewal.
+ */
+void monitor_preview_set_calibration(const char *title);

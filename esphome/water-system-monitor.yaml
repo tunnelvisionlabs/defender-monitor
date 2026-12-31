@@ -1,0 +1,674 @@
+# Include this package from a private node file. See esphome/README.md.
+substitutions:
+  enable_tank_volume: "true"
+  enable_estimated_tds: "true"
+
+packages:
+  tank: !include
+    file: water-system-monitor/tank.yaml
+    condition: ${enable_tank_volume}
+  tds: !include
+    file: water-system-monitor/tds.yaml
+    condition: ${enable_estimated_tds}
+
+esphome:
+  includes:
+    - water-system-monitor/calibration_number.h
+    - water-system-monitor/ld8001h_reader.h
+    - water-system-monitor/myron.h
+    - water-system-monitor/reporting_gate.h
+    - water-system-monitor/radar_reporting.h
+    - water-system-monitor/radar_trace.h
+    - water-system-monitor/pressure_trace.h
+    - water-system-monitor/pressure_startup.h
+    - water-system-monitor/pressure_settings.h
+    - water-system-monitor/pressure_recognition.h
+    - water-system-monitor/pressure_shutdown.h
+    - water-system-monitor/pressure_flush.h
+    - water-system-monitor/pressure_loop.h
+    - water-system-monitor/rate_phase.h
+    - water-system-monitor/pressure_diagnostics.h
+    - water-system-monitor/pressure_trace_response.h
+  on_boot:
+    # Template numbers load at priority 800. Validate related values together.
+    - priority: 700
+      then:
+        - lambda: |-
+            water_monitor::pressure_loop().settings().restore(
+                *id(startup_minimum_pressure), *id(startup_collapse_pressure),
+                *id(pump_engagement_pressure_drop), *id(pump_engagement_maximum_pressure),
+                *id(startup_fault_surge_pressure), *id(shutdown_pressure_threshold),
+                *id(shutdown_pressure_rise), *id(flush_minimum_dip_pressure),
+                *id(flush_rebound_pressure), *id(flush_confirmation_pressure),
+                *id(idle_pressure_threshold));
+    - priority: -100
+      then:
+        - lambda: |-
+            water_monitor::pressure_diagnostics().begin(esphome::random_uint32(), esphome::millis_64());
+            water_monitor::radar_trace().seed(esphome::random_uint32());
+            id(startup_count).publish_state(0);
+            id(startup_status).publish_state("Waiting");
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+    version: 5.5.5
+
+logger:
+  baud_rate: 115200
+
+wifi:
+  reboot_timeout: 0s
+  ap:
+    password: !secret setup_ap_password
+
+captive_portal:
+
+improv_serial:
+
+api:
+  reboot_timeout: 0s
+  # Shorter than the 100 ms live pressure slots. Applies to all API entities.
+  batch_delay: 20ms
+  actions:
+    # Read-only snapshots. Each request returns at most one trace.
+    - action: get_pressure_startup
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              const auto &capture = water_monitor::pressure_loop().startup();
+              water_monitor::write_pressure_trace(root, capture.trace(), capture.active());
+    - action: get_previous_pressure_startup
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              const auto &capture = water_monitor::pressure_loop().startup();
+              water_monitor::write_pressure_trace(root, capture.previous_trace());
+    - action: get_pressure_shutdown
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              const auto &capture = water_monitor::pressure_loop().shutdown();
+              water_monitor::write_pressure_trace(root, capture.trace(), capture.active());
+    - action: get_pressure_diagnostics
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              water_monitor::pressure_diagnostics().write(root, esphome::millis_64());
+    - action: get_radar_trace
+      variables:
+        snapshot: int
+        page: int
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              water_monitor::radar_trace().write(root, snapshot, page, millis());
+    - action: get_radar_frame_rate
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              const auto &w = water_monitor::radar_frame_rate().last();
+              root["duration_ms"] = w.duration_ms;
+              if (!w.duration_ms) return;
+              root["frames"] = w.frames;
+              root["valid_filtered"] = w.valid;
+              root["frames_per_second"] = w.hz();
+              root["age_ms"] = uint32_t(millis() - w.ended_at);
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 100kHz
+  scan: true
+
+ads1115:
+  - address: 0x48
+
+uart:
+  id: radar_uart
+  rx_pin: GPIO25
+  tx_pin: GPIO26
+  baud_rate: 115200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+  rx_buffer_size: 512
+
+binary_sensor:
+  - platform: gpio
+    name: Myron Relay Energized
+    pin:
+      number: GPIO27
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 50ms
+
+number:
+  - <<: &pressure_setting
+      platform: template
+      icon: mdi:gauge
+      entity_category: config
+      mode: box
+      unit_of_measurement: psi
+      step: 0.5
+      restore_value: true
+      update_interval: never
+    id: startup_minimum_pressure
+    name: Startup Minimum Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 30
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(startup_minimum_pressure), &water_monitor::PressureSettings::minimum, x);
+
+  - <<: *pressure_setting
+    id: startup_collapse_pressure
+    name: Startup Collapse Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 15
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(startup_collapse_pressure), &water_monitor::PressureSettings::collapse, x);
+
+  - <<: *pressure_setting
+    id: pump_engagement_pressure_drop
+    name: Pump Engagement Pressure Drop
+    min_value: 0.5
+    max_value: 100
+    initial_value: 10
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(pump_engagement_pressure_drop), &water_monitor::PressureSettings::drop, x);
+
+  - <<: *pressure_setting
+    id: pump_engagement_maximum_pressure
+    name: Pump Engagement Maximum Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 28
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(pump_engagement_maximum_pressure), &water_monitor::PressureSettings::engagement_max, x);
+
+  - <<: *pressure_setting
+    id: startup_fault_surge_pressure
+    name: Startup Fault Surge Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 50
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(startup_fault_surge_pressure), &water_monitor::PressureSettings::fault_surge, x);
+
+  - <<: *pressure_setting
+    id: shutdown_pressure_threshold
+    name: Shutdown Pressure Threshold
+    min_value: 30
+    max_value: 90
+    initial_value: 55
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(shutdown_pressure_threshold), &water_monitor::PressureSettings::shutdown_threshold, x);
+
+  - <<: *pressure_setting
+    id: shutdown_pressure_rise
+    name: Shutdown Pressure Rise
+    min_value: 0.5
+    max_value: 100
+    initial_value: 10
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(shutdown_pressure_rise), &water_monitor::PressureSettings::shutdown_rise, x);
+
+  - <<: *pressure_setting
+    id: flush_minimum_dip_pressure
+    name: Flush Minimum Dip Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 32
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(flush_minimum_dip_pressure), &water_monitor::PressureSettings::flush_dip, x);
+
+  - <<: *pressure_setting
+    id: flush_rebound_pressure
+    name: Flush Rebound Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 35
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(flush_rebound_pressure), &water_monitor::PressureSettings::flush_rebound, x);
+
+  - <<: *pressure_setting
+    id: flush_confirmation_pressure
+    name: Flush Confirmation Pressure
+    min_value: 0
+    max_value: 100
+    initial_value: 45
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(flush_confirmation_pressure), &water_monitor::PressureSettings::flush_confirmation, x);
+
+  - <<: *pressure_setting
+    id: idle_pressure_threshold
+    name: Idle Pressure Threshold
+    min_value: 0
+    max_value: 100
+    initial_value: 15
+    set_action:
+      - lambda: |-
+          water_monitor::pressure_loop().settings().edit(
+              *id(idle_pressure_threshold), &water_monitor::PressureSettings::idle, x);
+
+text_sensor:
+  - <<: &pressure_text
+      platform: template
+      entity_category: diagnostic
+      update_interval: never
+    id: pressure_boot_id
+    name: Pressure Boot ID
+    icon: mdi:identifier
+
+  - <<: *pressure_text
+    id: pressure_phase
+    name: Pressure Phase
+    icon: mdi:pulse
+
+  - <<: *pressure_text
+    id: pressure_startup_result
+    name: Pressure Startup Result
+    icon: mdi:clipboard-play-outline
+
+  - <<: *pressure_text
+    id: last_startup_result
+    name: Last Pressure Startup Result
+    icon: mdi:clipboard-text-clock-outline
+
+  - <<: *pressure_text
+    id: pressure_shutdown_result
+    name: Pressure Shutdown Result
+    icon: mdi:clipboard-text-outline
+
+  - platform: template
+    id: startup_status
+    name: Pressure Startup Capture
+    icon: mdi:waveform
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: radar_protocol
+    name: Radar Protocol
+    icon: mdi:radar
+    entity_category: diagnostic
+    update_interval: never
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          // sample() returns NaN on conversion failure. The ADS1115 sensor's
+          // normal update() suppresses these, which would hide missed samples.
+          static water_monitor::NumericReportGate diagnostic_gate(60000);
+          const float voltage = id(pressure_adc_voltage).sample();
+          const uint32_t now = millis();
+          const uint64_t uptime = esphome::millis_64();
+          if (diagnostic_gate.should_publish(voltage, now)) {
+            id(pressure_loop_voltage).publish_state(voltage);
+            id(pressure_loop_current).publish_state(voltage * (1000.0f / 120.0f));
+          }
+          auto &loop = water_monitor::pressure_loop();
+          const auto reading = loop.update(voltage, now);
+          if (reading.publish) id(pressure).publish_state(reading.psi);
+          const auto &capture = loop.startup();
+          switch (reading.event) {
+            case water_monitor::PressureStartup::Event::Started:
+              id(startup_count).publish_state(capture.number());
+              id(startup_status).publish_state("Recording");
+              break;
+            case water_monitor::PressureStartup::Event::Finished: {
+              const auto &s = capture.summary();
+              id(startup_before).publish_state(s.before);
+              id(startup_peak).publish_state(s.peak);
+              id(startup_reference).publish_state(s.reference);
+              id(startup_minimum).publish_state(s.minimum);
+              id(startup_minimum_s).publish_state(s.minimum_s);
+              id(startup_drop).publish_state(s.drop);
+              id(startup_late).publish_state(s.late);
+              id(startup_valid).publish_state(s.valid);
+              id(startup_invalid).publish_state(s.invalid);
+              id(startup_max_gap_ms).publish_state(s.max_gap_ms);
+              id(startup_status).publish_state(s.complete ? "Complete" : "Incomplete");
+              break;
+            }
+            default:
+              break;
+          }
+          auto &diagnostics = water_monitor::pressure_diagnostics();
+          if (diagnostics.update(loop, reading, uptime)) {
+            diagnostics.publish(
+                id(pressure_boot_id), id(pressure_phase), id(pressure_startup_result),
+                id(last_startup_result), id(pressure_shutdown_result),
+                id(last_startup_number), id(pressure_phase_since), id(pressure_engagement),
+                id(pressure_startup_onset), id(pressure_startup_confirmation),
+                id(pressure_shutdown_offset), id(pressure_rebound_delay),
+                id(pressure_rebound_confirmation), id(pressure_rebound));
+          }
+
+  - interval: 20ms
+    then:
+      - lambda: |-
+          static bench::Ld8001hReader reader([](const bench::RadarObservation &frame,
+                                               uint32_t at, bool after_gap) {
+            water_monitor::radar_frame_rate().frame(frame.filtered_metres);
+            water_monitor::radar_report_gate().sample(frame.filtered_metres, at, after_gap);
+            water_monitor::radar_trace().frame(frame, at);
+          });
+          static water_monitor::NumericReportGate raw_gate(60000);
+          static bool reported_protocol = false;
+          static bench::RadarProtocol last_protocol = bench::RadarProtocol::Waiting;
+          const uint32_t now = millis();
+          water_monitor::radar_frame_rate().tick(now);
+          for (unsigned n = 0; n < 512 && id(radar_uart).available(); ++n) {
+            uint8_t byte;
+            if (!id(radar_uart).read_byte(&byte)) {
+              break;
+            }
+            reader.feed(byte, now);
+          }
+          if (reader.poll_due(now)) {
+            id(radar_uart).write_array(bench::kReadDistanceRequest.data(),
+                                       bench::kReadDistanceRequest.size());
+          }
+          bench::RadarObservation observation;
+          if (reader.take_observation(now, observation)) {
+            const auto psi = water_monitor::pressure_loop().latest_psi(now);
+            const auto report = water_monitor::radar_report_gate().report(psi, now);
+            water_monitor::radar_trace().check(now, psi, report);
+            if (report) id(radar_distance).publish_state(*report);
+            if (raw_gate.should_publish(observation.raw_metres, now)) {
+              id(radar_raw_distance).publish_state(observation.raw_metres);
+            }
+            if (!reported_protocol || observation.protocol != last_protocol) {
+              id(radar_protocol).publish_state(bench::protocol_name(observation.protocol));
+              last_protocol = observation.protocol;
+              reported_protocol = true;
+            }
+          }
+
+sensor:
+  - platform: ads1115
+    id: pressure_adc_voltage
+    internal: true
+    multiplexer: A0_GND
+    gain: 4.096
+    sample_rate: 860
+    update_interval: never # Single-shot conversion from the 50 ms interval.
+
+  - platform: template
+    id: startup_count
+    name: Pressure Startup Count Since Boot
+    icon: mdi:counter
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: last_startup_number
+    name: Last Pressure Startup Number
+    icon: mdi:numeric
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - <<: &pressure_duration
+      platform: template
+      entity_category: diagnostic
+      device_class: duration
+      unit_of_measurement: s
+      accuracy_decimals: 3
+      update_interval: never
+    id: pressure_phase_since
+    name: Pressure Phase Since Boot
+
+  - <<: *pressure_duration
+    id: pressure_engagement
+    name: Pressure Engagement Offset
+
+  - <<: *pressure_duration
+    id: pressure_startup_onset
+    name: Pressure Startup Outcome Onset
+
+  - <<: *pressure_duration
+    id: pressure_startup_confirmation
+    name: Pressure Startup Outcome Confirmation
+
+  - <<: *pressure_duration
+    id: pressure_shutdown_offset
+    name: Pressure Shutdown Offset
+
+  - <<: *pressure_duration
+    id: pressure_rebound_delay
+    name: Pressure Shutdown to Rebound Delay
+
+  - <<: *pressure_duration
+    id: pressure_rebound_confirmation
+    name: Pressure Rebound Confirmation
+
+  - platform: template
+    id: pressure_rebound
+    name: Pressure Rebound
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_before
+    name: Last Pressure Startup Mean Before Rise
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_peak
+    name: Last Pressure Startup Peak
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_reference
+    name: Last Pressure Startup Mean 3 to 5 s
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_minimum
+    name: Last Pressure Startup Minimum 5 to 15 s
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_minimum_s
+    name: Last Pressure Startup Time to Minimum 5 to 15 s
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: startup_drop
+    name: Last Pressure Startup Drop From 3 to 5 s Mean
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_late
+    name: Last Pressure Startup Mean 13 to 15 s
+    entity_category: diagnostic
+    device_class: pressure
+    unit_of_measurement: psi
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: startup_valid
+    name: Last Pressure Startup Valid Samples
+    icon: mdi:check-circle-outline
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: startup_invalid
+    name: Last Pressure Startup Invalid Samples
+    icon: mdi:close-circle-outline
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: startup_max_gap_ms
+    name: Last Pressure Startup Max Sample Gap
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: ms
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: pressure_loop_voltage
+    name: Loop Voltage
+    entity_category: diagnostic
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: V
+    accuracy_decimals: 4
+    update_interval: never
+
+  - platform: template
+    id: pressure_loop_current
+    name: Loop Current
+    entity_category: diagnostic
+    device_class: current
+    unit_of_measurement: mA
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: pressure
+    name: Pressure
+    device_class: pressure
+    unit_of_measurement: psi
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: ads1115
+    id: myron_adc_input
+    internal: true
+    multiplexer: A1_GND
+    gain: 4.096
+    sample_rate: 128
+    update_interval: 1s
+    filters:
+      # 10 kΩ series, 3.3 kΩ to ground; recover recorder terminal voltage.
+      - multiply: 4.0303030303
+      - timeout: 5s
+    on_value:
+      then:
+        - lambda: |-
+            static water_monitor::MyronRecorder recorder;
+            static water_monitor::NumericReportGate diagnostic_gate(60000);
+            const uint32_t now = millis();
+            const float voltage = std::isfinite(x) ? x : NAN;
+            if (diagnostic_gate.should_publish(voltage, now)) {
+              id(myron_adc_voltage).publish_state(voltage);
+            }
+            if (const auto conductivity = recorder.report(voltage, now)) {
+              id(myron_conductivity).publish_state(*conductivity);
+            }
+
+  - platform: template
+    id: myron_adc_voltage
+    name: Myron Recorder Voltage
+    entity_category: diagnostic
+    device_class: voltage
+    unit_of_measurement: V
+    state_class: measurement
+    accuracy_decimals: 4
+    update_interval: never
+
+  - platform: template
+    id: myron_conductivity
+    name: Myron Conductivity
+    device_class: conductivity
+    unit_of_measurement: "µS/cm"
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: radar_distance
+    name: Radar Distance
+    device_class: distance
+    unit_of_measurement: m
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: radar_raw_distance
+    name: Radar Raw Distance
+    entity_category: diagnostic
+    device_class: distance
+    unit_of_measurement: m
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never

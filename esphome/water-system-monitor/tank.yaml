@@ -1,0 +1,505 @@
+# Optional local calibration for one vertical, constant-area tank.
+esphome:
+  includes:
+    - tank_volume.h
+    - tank_rate.h
+    - rate_monitor.h
+    - water_demand.h
+    - reserve_forecast.h
+    - refill_levels.h
+    - refill_cycle.h
+    - refill_watch.h
+    - history_record.h
+    - refill_history.h
+    - refill_storage.h
+    - loss_window.h
+    - loss_monitor.h
+    - loss_history.h
+    - loss_storage.h
+  on_loop:
+    then:
+      - lambda: |-
+          auto &monitor = water_monitor::water_demand();
+          const auto now = esphome::millis_64();
+          const auto &pressure = water_monitor::pressure_diagnostics();
+          auto &cycle = water_monitor::refill_cycle();
+          const auto &level = water_monitor::tank_volume().level();
+          cycle.update(now, pressure, water_monitor::pressure_loop(), level);
+          auto &watch = water_monitor::refill_watch();
+          watch.update(now, pressure, cycle, level);
+          auto &loss = water_monitor::loss_monitor();
+          const auto candidate = loss.update(now, level, pressure, cycle, watch);
+          loss.publish(*id(sustained_water_loss_measurement_active),
+                       *id(sustained_water_loss_measurement_window));
+          cycle.publish(*id(defender_operating_state), *id(defender_refill_outcome));
+          watch.publish(*id(defender_refill_requested), *id(defender_refill_overdue),
+                        *id(defender_refill_reason), *id(defender_time_until_refill_overdue));
+          auto &history = water_monitor::refill_history();
+          std::optional<int64_t> utc;
+          if (id(refill_clock_synced)) utc = id(refill_clock).timestamp_now();
+          const auto &sampler = water_monitor::pressure_loop();
+          auto &held = water_monitor::loss_history();
+          held.update(now, utc, candidate, water_monitor::tank_volume(),
+                      sampler.startup().active() || sampler.shutdown().active(),
+                      water_monitor::loss_storage());
+          held.publish(now, *id(sustained_water_loss), *id(sustained_water_loss_confirmation_age));
+          history.update(now, utc, cycle, watch, water_monitor::pressure_loop(),
+                         water_monitor::RefillCalibration::current(water_monitor::tank_volume(), cycle),
+                         water_monitor::refill_storage());
+          history.publish(*id(defender_last_successful_refill), *id(defender_refill_recovery_status));
+          auto &forecast = water_monitor::reserve_forecast();
+          if (forecast.poll(monitor, now, level, cycle.rate_phase(pressure, now), pressure.attempt(),
+                            pressure.last_sample_ms(), watch.progress(), watch.effective_start_gal(),
+                            cycle.result().outcome == water_monitor::RefillOutcome::Interrupted)) {
+            monitor.rates().publish(*id(tank_net_discharge), *id(defender_rate_measurement_window),
+                                    *id(defender_rate_age), *id(defender_rate_estimation_method),
+                                    *id(defender_rate_evidence));
+            monitor.publish(*id(estimated_water_demand), *id(defender_production_assumed));
+            forecast.primary().publish(*id(defender_time_to_empty), *id(defender_forecast_status));
+            forecast.without_refill().publish(*id(defender_time_to_empty_without_refill),
+                                              *id(defender_forecast_status_without_refill));
+          }
+  on_boot:
+    - priority: 700
+      then:
+        - lambda: |-
+            auto &tank = water_monitor::tank_volume();
+            tank.restore(*id(tank_empty_distance), *id(tank_volume_per_inch));
+            water_monitor::loss_history().restore(water_monitor::loss_storage(), tank);
+            auto &cycle = water_monitor::refill_cycle();
+            cycle.full.restore(*id(defender_full_volume));
+            cycle.tolerance.restore(*id(defender_full_tolerance));
+            auto &watch = water_monitor::refill_watch();
+            watch.start.restore(*id(defender_start_volume));
+            watch.start_grace.restore(*id(defender_start_grace));
+            watch.interruption_grace.restore(*id(defender_interruption_grace));
+            water_monitor::refill_history().restore(water_monitor::refill_storage(),
+                water_monitor::RefillCalibration::current(tank, cycle));
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+            water_monitor::water_demand().restore(*id(defender_production_rate),
+                                                 *id(defender_production_uncertainty));
+            auto &forecast = water_monitor::reserve_forecast();
+            forecast.delay.restore(*id(defender_expected_start_delay));
+            forecast.balance.restore(*id(defender_forecast_balance_tolerance));
+
+globals:
+  - id: refill_clock_synced
+    type: bool
+    restore_value: false
+    initial_value: "false"
+
+time:
+  - platform: homeassistant
+    id: refill_clock
+    timezone: UTC
+    on_time_sync:
+      then:
+        - lambda: |-
+            id(refill_clock_synced) = id(refill_clock).utcnow().is_valid();
+
+number:
+  - platform: template
+    id: defender_expected_start_delay
+    name: Defender Expected Start Delay
+    icon: mdi:clock-start
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 600
+    step: 1
+    initial_value: 15
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::reserve_forecast().delay.edit(*id(defender_expected_start_delay), x);
+
+  - platform: template
+    id: defender_forecast_balance_tolerance
+    name: Defender Forecast Balance Tolerance
+    icon: mdi:scale-balance
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/min
+    min_value: 0
+    max_value: 1
+    step: 0.05
+    initial_value: 0.30
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::reserve_forecast().balance.edit(*id(defender_forecast_balance_tolerance), x);
+
+  - platform: template
+    id: defender_start_volume
+    name: Defender Start Volume
+    icon: mdi:gauge-low
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal
+    min_value: 0
+    max_value: 10000
+    step: 0.1
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_watch().start.edit(*id(defender_start_volume), x);
+
+  - platform: template
+    id: defender_start_grace
+    name: Defender Start Grace
+    icon: mdi:timer-play-outline
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 3600
+    step: 1
+    initial_value: 120
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_watch().start_grace.edit(*id(defender_start_grace), x);
+
+  - platform: template
+    id: defender_interruption_grace
+    name: Defender Interruption Grace
+    icon: mdi:timer-pause-outline
+    entity_category: config
+    mode: box
+    unit_of_measurement: s
+    min_value: 1
+    max_value: 3600
+    step: 1
+    initial_value: 20
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_watch().interruption_grace.edit(*id(defender_interruption_grace), x);
+
+  - platform: template
+    id: defender_full_volume
+    name: Defender Full Volume
+    icon: mdi:gauge-full
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal
+    min_value: 0
+    max_value: 10000
+    step: 0.1
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_cycle().full.edit(*id(defender_full_volume), x);
+
+  - platform: template
+    id: defender_full_tolerance
+    name: Defender Full Tolerance
+    icon: mdi:plus-minus
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    initial_value: 3
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::refill_cycle().tolerance.edit(*id(defender_full_tolerance), x);
+
+  - platform: template
+    id: defender_production_rate
+    name: Defender Production Rate
+    icon: mdi:speedometer
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/min
+    min_value: 0.05
+    max_value: 30
+    step: 0.05
+    initial_value: 3
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::water_demand().edit(*id(defender_production_rate),
+                                             water_monitor::WaterDemand::Setting::Production, x);
+
+  - platform: template
+    id: defender_production_uncertainty
+    name: Defender Production Uncertainty
+    icon: mdi:plus-minus-variant
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/min
+    min_value: 0
+    max_value: 1
+    step: 0.05
+    initial_value: 0.30
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          water_monitor::water_demand().edit(*id(defender_production_uncertainty),
+                                             water_monitor::WaterDemand::Setting::Uncertainty, x);
+
+  - platform: template
+    id: tank_empty_distance
+    name: Tank Empty Distance
+    icon: mdi:ruler
+    entity_category: config
+    mode: box
+    unit_of_measurement: mm
+    min_value: 0
+    max_value: 40000
+    step: 1
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          auto &tank = water_monitor::tank_volume();
+          if (tank.edit(*id(tank_empty_distance), water_monitor::TankVolume::Setting::EmptyMm, x)) {
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+          }
+
+  - platform: template
+    id: tank_volume_per_inch
+    name: Tank Volume per Inch
+    icon: mdi:ruler-square
+    entity_category: config
+    mode: box
+    unit_of_measurement: gal/in
+    min_value: 0
+    max_value: 100
+    step: 0.0001
+    initial_value: 0
+    restore_value: true
+    update_interval: never
+    set_action:
+      - lambda: |-
+          auto &tank = water_monitor::tank_volume();
+          if (tank.edit(*id(tank_volume_per_inch), water_monitor::TankVolume::Setting::GallonsPerInch, x)) {
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+          }
+
+binary_sensor:
+  - platform: template
+    id: sustained_water_loss_measurement_active
+    name: Sustained Water Loss Measurement Active
+    icon: mdi:chart-timeline-variant
+    entity_category: diagnostic
+
+  - platform: template
+    id: defender_refill_requested
+    name: Defender Refill Requested
+    icon: mdi:water-plus-outline
+
+  - platform: template
+    id: defender_refill_overdue
+    name: Defender Refill Overdue
+    icon: mdi:water-alert-outline
+    device_class: problem
+
+  - platform: template
+    id: defender_production_assumed
+    name: Defender Production Assumed
+    icon: mdi:approximately-equal
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: template
+    id: defender_forecast_status_without_refill
+    name: Defender Forecast Status Without Refill
+    icon: mdi:water-pump-off
+    update_interval: never
+
+  - platform: template
+    id: defender_forecast_status
+    name: Defender Forecast Status
+    icon: mdi:chart-line
+    update_interval: never
+
+  - platform: template
+    id: defender_refill_recovery_status
+    name: Defender Refill Recovery Status
+    icon: mdi:restore
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: defender_refill_reason
+    name: Defender Refill Reason
+    icon: mdi:information-outline
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: defender_operating_state
+    name: Defender Operating State
+    icon: mdi:water-pump
+    update_interval: never
+
+  - platform: template
+    id: defender_refill_outcome
+    name: Defender Refill Outcome
+    icon: mdi:clipboard-text-outline
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_estimation_method
+    name: Defender Rate Estimation Method
+    icon: mdi:function
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_evidence
+    name: Defender Rate Evidence
+    icon: mdi:chart-scatter-plot
+    entity_category: diagnostic
+    update_interval: never
+
+sensor:
+  - platform: template
+    id: sustained_water_loss
+    name: Sustained Water Loss
+    icon: mdi:water-minus-outline
+    unit_of_measurement: gal/h
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+
+  - platform: template
+    id: sustained_water_loss_confirmation_age
+    name: Sustained Water Loss Confirmation Age
+    icon: mdi:history
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: sustained_water_loss_measurement_window
+    name: Sustained Water Loss Measurement Window
+    icon: mdi:timer-outline
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: defender_time_to_empty_without_refill
+    name: Defender Time to Empty Without Refill
+    icon: mdi:timer-off-outline
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: defender_time_to_empty
+    name: Defender Time to Empty
+    icon: mdi:timer-sand
+    device_class: duration
+    unit_of_measurement: min
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: defender_last_successful_refill
+    name: Defender Last Successful Refill
+    icon: mdi:calendar-check-outline
+    entity_category: diagnostic
+    device_class: timestamp
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: defender_time_until_refill_overdue
+    name: Defender Time Until Refill Overdue
+    icon: mdi:timer-alert-outline
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    id: estimated_water_demand
+    name: Estimated Water Demand
+    icon: mdi:water-outline
+    unit_of_measurement: gal/min
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: tank_net_discharge
+    name: Tank Net Discharge
+    icon: mdi:waves-arrow-right
+    unit_of_measurement: gal/min
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_measurement_window
+    name: Defender Rate Measurement Window
+    icon: mdi:timer-outline
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: defender_rate_age
+    name: Defender Rate Age
+    icon: mdi:history
+    entity_category: diagnostic
+    device_class: duration
+    unit_of_measurement: s
+    accuracy_decimals: 1
+    update_interval: never
+
+  - id: !extend radar_distance
+    on_value:
+      then:
+        - lambda: |-
+            auto &tank = water_monitor::tank_volume();
+            const auto &gate = water_monitor::radar_report_gate();
+            tank.observe_mm(gate.reported_mm(), esphome::millis_64(), gate.starts_series());
+            tank.publish(*id(available_water), *id(tank_volume_relative_to_empty));
+
+  - platform: template
+    id: available_water
+    name: Available Water
+    icon: mdi:water
+    unit_of_measurement: gal
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    id: tank_volume_relative_to_empty
+    name: Tank Volume Relative to Empty
+    icon: mdi:arrow-expand-vertical
+    entity_category: diagnostic
+    unit_of_measurement: gal
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never

@@ -8,9 +8,10 @@ cold startup, and owner verification of orientation/colors with USB up. The
 current USB-down build compiles, passes USB-startup diagnostics, and has
 owner-confirmed upright, unmirrored output and correct colors. The owner accepts
 clean panel behavior as a provisional design assumption based on clean desk
-testing; the initial shielded 30-second check has not been performed. Windows
-Application Control currently prevents the revised preview host tests from
-executing; the camera host scenarios pass.
+testing; the initial shielded 30-second check has not been performed. Current
+camera and preview host scenarios now pass after normal Windows rebuild/retry.
+The preview accepts redacted [Wi-Fi status](wifi-connection.md) above the
+complete image; it does not own networking or change acquisition freshness.
 
 ## Preview behavior
 
@@ -20,6 +21,13 @@ screen coordinates (24, 48). This preserves its 4:3 aspect ratio inside the
 source frame or select calibrated crops. Small segments that disappear in the
 preview might still be present in the source; preview readability cannot
 establish recognition accuracy.
+
+Calibration alignment views enlarge the selected contextual crop with the
+largest whole-number zoom that fits the same 192 × 144 area. Each source pixel
+becomes an equally sized block, without blending colors, so focus can be judged
+from the actual captured pixels. Black margins center the crop. Crops too large
+to fit at 1× use nearest-neighbor reduction instead. Expected region/segment
+outlines use the same transform; calibration coordinates are unchanged.
 
 The screen has an `UP` marker, `L`/`R` markers, a frame number, and source age
 at draw preparation in milliseconds. A bottom strip contains red, green, and
@@ -99,6 +107,10 @@ sample through reservation/scaling, before final publication bookkeeping; it
 does not measure the entire API call. Times are microseconds and memory/stack
 values are bytes. View numbers are 0 waiting, 1 live, 2 stale, and 3 capture
 error. These logs belong in ignored `local/` storage.
+
+The [USB inspection tool](usb-inspection.md) now exposes current preview
+readiness, rendered-frame count, selected view, and pending transfer directly.
+Routine application diagnostics are framed separately from protocol replies.
 
 The [host suite](../tests/README.md) executes production scaling, composition,
 mailbox ownership, expiry, and recovery with fakes for the clock, allocation,
@@ -207,9 +219,7 @@ correctly colored.
 
 The owner reports forgiving lens-to-indicator placement and proposes **39–42 mm
 lens to panel** as the design target. The complete three-character display and
-both LEDs fit comfortably in the field of view. Prefer the complete uncropped
-image for the later verification/evidence display, with concise interpretation
-labels; recognition may still use calibrated source regions. This is an initial
+both LEDs fit comfortably in the field of view. This is an initial
 owner-reported coverage result and a proposed placement range, not a measured
 focus envelope, manufacturing tolerance, or numeric field-of-view measurement.
 
@@ -229,17 +239,41 @@ scenarios are unverified for this revision, not failed assertions or passes. The
 earlier 49-scenario result belongs to the preceding orientation. No signing
 policy or test behavior was changed to bypass the block.
 
-The owner reports clean desk testing and directs that panel behavior be assumed
-clean until contrary evidence appears. Accept that assumption for continued
-prototype/carrier work at the 39–42 mm target; do not wait for a separate
-initial shielded 30-second trial. That trial was not performed, and no new
-panel-state, numeric field-of-view, exposure-time, temperature, or electrical
-measurements are implied. Source resolution and exposure defaults remain
-provisional. Revisit the assumption if artifacts appear and during the already
-planned printed-shroud and integrated optical trials. The worksheet below
-remains available for those observations.
+The owner accepted clean desk behavior as a provisional design basis at the
+39–42 mm target. The initial shielded 30-second trial was not performed; this
+does not establish panel-state coverage, numeric field of view, exposure time,
+temperature, or electrical margins. The later mounted dark-scene observation
+below records the artifacts subsequently found.
 
-## Bench acceptance procedure and remaining checks
+### Mounted dark-scene observation: 2026-11-11
+
+The first printed carrier's gross fit passes on the actual panel, and the stock
+assembly is powered in it. The owner reports small placement play beyond the
+alignment needed for calibration. Fine physical reseating using a local live
+crop and saved expected-element outline is now an implemented calibration aid;
+refit accuracy still needs verification against that saved geometry.
+
+With room lights out, the owner reports large character halos as the camera
+automatically brightens the scene. Authenticated snapshots also show clipped
+characters and a bright LED; driver state reports automatic exposure and gain
+enabled. This is contrary evidence to the earlier clean-optics assumption.
+Explicit manual exposure/gain controls, with the applicable automatic loops
+disabled, must be tuned and saved with calibration. Exposure is a plausible
+contributor, not proof that every halo is electronic rather than optical. Check
+the final shrouded image, stroke separation, and LED visibility after tuning. At
+that observation the installed firmware had inspection/readback but no
+camera-setting writes. The new [calibration workflow](calibration.md) adds
+manual controls and segment alignment views. Subsequent manual tuning produced
+distinct strokes in sampled dark images, and profile application/save/cold
+reload passed on the current carrier. See that guide for the exact evidence and
+limits. Final shrouded optics and refit repeatability remain unverified.
+
+The [mount notes](../hardware/mount/README.md) record fit and sampled progress
+evidence. Native exported images retain sensor axes, independently of the LCD's
+USB-down display transform. No new numeric field of view, lens-spacing
+measurement, calibrated region, or recognition result is established here.
+
+## Preview bench procedure
 
 1. Install the exact built image on an authorized target. Confirm native
    startup, PSRAM, the sensor, display readiness, and allocation success.
@@ -258,9 +292,9 @@ remains available for those observations.
 ## Panel measurement worksheet
 
 The Defender is away from the development computer. Use a USB power source at
-the panel and record observations on paper or another device, then copy them
-back. Wi-Fi is not required for this step. A temporary repeatable fixture and
-light shield should hold the camera still without final enclosure geometry.
+the panel and inspect it remotely over authenticated Wi-Fi, recording physical
+measurements beside it. A steady temporary fixture is unavailable; use the
+printed carrier to establish the actual geometry.
 
 For each trial, record the following. Distances refer to the front of the camera
 lens and the control-panel face, along the viewing direction. Do not substitute
@@ -283,12 +317,10 @@ PCB spacing for working distance.
 Try several measured distances bracketing a useful fit. A single readable view
 does not establish a placement tolerance. The optical envelope must name the
 tested distance range, orientation, visible margins, focus, lighting/shield,
-panel states, and gaps. Camera exposure/gain/white-balance remain at the pinned
-driver's startup defaults; no manual override is implemented. Record exposure
-appearance and refresh effects without inventing exposure times. A fixed
-exposure configuration or additional source-frame inspection may be needed after
-these observations. Final calibration and interpretation labels remain separate
-work.
+panel states, and gaps. Record the actual exposure/gain/white-balance settings;
+the [calibration tool](calibration.md) supports manual controls and
+applied-value readback. Exposure/gain codes are not measured exposure times or
+physical gains.
 
 References:
 [native display component](https://components.espressif.com/components/espressif/esp_lcd_gc9a01/versions/2.0.4/readme),

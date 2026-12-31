@@ -48,6 +48,12 @@ before changing behavior or tests.
 
 ## Verification and documentation
 
+- Keep future requirements, priorities, implementation plans, and progress
+  tracking in GitHub Issues. Update repository documentation alongside
+  implementation to explain current behavior, usage, interfaces, and material
+  limitations. Do not duplicate issue content or add documentation solely to
+  record a planning decision. Link an issue only when it helps explain a current
+  limitation.
 - Add meaningful regression coverage with behavior changes. Exercise production
   objects and public outcomes; use shared, faithful fakes at external
   boundaries. Do not add tests for prose, empty placeholders, or incidental

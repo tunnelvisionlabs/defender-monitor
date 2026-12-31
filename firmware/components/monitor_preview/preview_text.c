@@ -47,6 +47,12 @@ void preview_text(uint8_t *canvas, unsigned x, unsigned y, const char *text,
         const uint8_t *glyph = NULL;
         if (*text >= '0' && *text <= '9') glyph = digits[*text - '0'];
         if (*text >= 'A' && *text <= 'Z') glyph = letters[*text - 'A'];
+        static const uint8_t dot[7] = {0,0,0,0,0,12,12};
+        static const uint8_t percent[7] = {25,26,4,8,19,3,0};
+        static const uint8_t arrow[7] = {16,8,4,2,4,8,16};
+        if (*text == '.') glyph = dot;
+        if (*text == '%') glyph = percent;
+        if (*text == '>') glyph = arrow;
         if (glyph == NULL) continue;
         for (unsigned row = 0; row < 7; ++row) {
             for (unsigned col = 0; col < 5; ++col) {

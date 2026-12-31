@@ -25,6 +25,9 @@ typedef struct {
     unsigned returns;
     unsigned initializations;
     unsigned cleanups;
+    unsigned control_calls, fail_control_call;
+    bool fail_all_controls, corrupt_manual_readback;
+    int exposure_limit, manual_register, exposure_register, gain_register, wb_register;
 } fake_sdk_t;
 
 extern fake_sdk_t fake_sdk;

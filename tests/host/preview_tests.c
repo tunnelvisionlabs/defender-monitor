@@ -280,6 +280,140 @@ int main(int argc, char **argv)
         for (unsigned i = 0; i < 5; ++i) monitor_preview_step();
         CHECK(fake_preview.draws == 1 && status().rendered == before.rendered);
         CHECK(status().last_rendered_capture_us == before.last_rendered_capture_us);
+    } else if (strcmp(scenario, "ota_progress_symbols_render_without_cropping_image") == 0) {
+        start(); monitor_preview_set_network("OTA DOWNLOADING", "50% ABCDEF>123456");
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(81, 27) == 0xffff); /* Percent symbol. */
+        CHECK(fake_preview_pixel(129, 27) == 0xffff); /* Current-to-candidate arrow. */
+        CHECK(fake_preview_pixel(24, 48) == 0x5a5a);
+        CHECK(fake_preview_pixel(215, 191) == 0x5a5a);
+    } else if (strcmp(scenario, "network_feedback_keeps_complete_image_and_source_freshness") == 0) {
+        start();
+        char address[] = "192.0.2.1";
+        monitor_preview_set_network("WIFI CONNECTED", address);
+        memset(address, 'x', sizeof(address) - 1); /* Setter owns a bounded copy. */
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(112, 32) == 0xffff); /* Visible first IPv4 separator. */
+        CHECK(fake_preview_pixel(24, 48) == 0x5a5a);
+        CHECK(fake_preview_pixel(215, 191) == 0x5a5a);
+        monitor_preview_set_network("WIFI FAILED", "NETWORK LOST");
+        fake_preview_verify_dma_ownership();
+        complete();
+        const int64_t observed = status().last_rendered_capture_us;
+        fake_preview.now_us += MONITOR_PREVIEW_MAX_AGE_US + 1;
+        monitor_preview_set_network("WIFI CONNECTED", "192.0.2.1");
+        monitor_preview_step();
+        CHECK(status().state == MONITOR_PREVIEW_STALE);
+        CHECK(fake_preview_pixel(100, 100) == 0);
+        CHECK(status().last_rendered_capture_us == observed);
+    } else if (strcmp(scenario, "alignment_crop_preserves_orientation_and_expected_outline") == 0) {
+        start();
+        const monitor_panel_rect_t box = {100, 60, 40, 40};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "ALIGN DIGIT 1") == ESP_OK);
+        /* Crop is [87,47,66,66], enlarged 2x to 132x132 and centered.
+         * The expected native box maps to preview [56..135,32..111]. */
+        source_pixel(152, 47, 0x1234); source_pixel(87, 47, 0x5678);
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(54, 54) == 0x1234);
+        CHECK(fake_preview_pixel(185, 54) == 0x5678);
+        CHECK(fake_preview_pixel(24 + 56, 48 + 32) == 0xffe0);
+        CHECK(fake_preview_pixel(24 + 135, 48 + 111) == 0xffe0);
+        CHECK(fake_preview_pixel(24, 100) == 0); /* Letterbox, not stretched pixels. */
+        complete(); CHECK(status().last_rendered_sequence == 1);
+    } else if (strcmp(scenario, "segment_outlines_follow_slanted_edges_and_native_reflection") == 0) {
+        start();
+        const monitor_panel_rect_t box = {100, 60, 40, 40};
+        monitor_panel_segments_t segments = {.present = 1, .segment[0].corner = {{104,64},{128,68},{126,74},{102,70}}};
+        CHECK(monitor_preview_set_alignment(&box, &segments, "ALIGN DIGIT 1") == ESP_OK);
+        memset(&segments, 0xff, sizeof(segments)); /* The view owns its geometry. */
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(150, 89) == 0xffe0);
+        CHECK(fake_preview_pixel(102, 97) == 0xffe0);
+        CHECK(fake_preview_pixel(106, 109) == 0xffe0);
+        CHECK(fake_preview_pixel(154, 101) == 0xffe0);
+        CHECK(fake_preview_pixel(126, 93) == 0xffe0); /* Sloping top edge, not a bounding box. */
+        CHECK(fake_preview_pixel(76, 76) == 0x5a5a);
+        fake_preview.now_us += MONITOR_PREVIEW_MAX_AGE_US + 1;
+        complete(); CHECK(status().state == MONITOR_PREVIEW_STALE);
+        CHECK(fake_preview_pixel(126, 93) == 0);
+    } else if (strcmp(scenario, "alignment_integer_zoom_keeps_equal_unblended_pixel_blocks") == 0 ||
+               strcmp(scenario, "alignment_odd_zoom_keeps_equal_unblended_pixel_blocks") == 0) {
+        start();
+        const bool odd = strcmp(scenario, "alignment_odd_zoom_keeps_equal_unblended_pixel_blocks") == 0;
+        const monitor_panel_rect_t box = odd ? (monitor_panel_rect_t){100,60,28,28} :
+                                               (monitor_panel_rect_t){100,60,40,40};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "ALIGN DIGIT 1") == ESP_OK);
+        /* Independently fixed crop/zoom vectors: 46x46 -> 138x138 at 3x,
+         * 66x66 -> 132x132 at 2x. Adjacent source pixels have distinct colors. */
+        const unsigned crop_x = odd ? 91 : 87, crop_y = odd ? 51 : 47;
+        const unsigned extent = odd ? 46 : 66, zoom = odd ? 3 : 2;
+        const unsigned left = odd ? 51 : 54, top = odd ? 51 : 54;
+        const unsigned rect_left = odd ? 78 : 80, rect_right = odd ? 161 : 159;
+        const unsigned rect_top = odd ? 78 : 80, rect_bottom = odd ? 161 : 159;
+        const uint16_t colors[] = {0xf800, 0x001f, 0x07e0, 0xffff};
+        for (unsigned y = 0; y < extent; ++y)
+            for (unsigned x = 0; x < extent; ++x)
+                source_pixel(crop_x + x, crop_y + y, colors[(y % 2) * 2 + x % 2]);
+        submit(); monitor_preview_step();
+        for (unsigned y = 0; y < extent * zoom; ++y) {
+            for (unsigned x = 0; x < extent * zoom; ++x) {
+                const unsigned sx = left + x, sy = top + y;
+                const bool outline = ((sx == rect_left || sx == rect_right) && sy >= rect_top && sy <= rect_bottom) ||
+                                     ((sy == rect_top || sy == rect_bottom) && sx >= rect_left && sx <= rect_right);
+                const uint16_t expected = outline ? 0xffe0 : colors[((y / zoom) % 2) * 2 + (extent - 1 - x / zoom) % 2];
+                CHECK(fake_preview_pixel(sx, sy) == expected);
+            }
+        }
+        CHECK(fake_preview_pixel(left - 1, 120) == 0);
+        CHECK(fake_preview_pixel(left + extent * zoom, 120) == 0);
+        CHECK(fake_preview_pixel(120, top - 1) == 0);
+        CHECK(fake_preview_pixel(120, top + extent * zoom) == 0);
+        complete(); CHECK(status().last_rendered_sequence == 1);
+    } else if (strcmp(scenario, "oversized_alignment_reduces_without_blending_or_clipping") == 0) {
+        start();
+        const monitor_panel_rect_t box = {10,10,300,220};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "ALIGN DIGIT 1") == ESP_OK);
+        source_pixel(0,0,0x1234); source_pixel(319,0,0x5678);
+        source_pixel(0,239,0x9abc); source_pixel(319,239,0xdef0);
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(24,48) == 0x5678);
+        CHECK(fake_preview_pixel(215,48) == 0x1234);
+        CHECK(fake_preview_pixel(24,191) == 0xdef0);
+        CHECK(fake_preview_pixel(215,191) == 0x9abc);
+    } else if (strcmp(scenario, "invalid_segment_shapes_preserve_current_view") == 0) {
+        start(); const monitor_panel_rect_t box = {100, 60, 40, 40};
+        monitor_panel_segments_t segments = {.present = 1, .segment[0].corner = {{104,64},{128,68},{126,74},{102,70}}};
+        CHECK(monitor_preview_set_alignment(&box, &segments, "ALIGN DIGIT 1") == ESP_OK);
+        segments.segment[0].corner[2].x = UINT16_MAX;
+        CHECK(monitor_preview_set_alignment(&box, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        segments.segment[0].corner[2].x = 126;
+        segments.segment[1] = segments.segment[0]; segments.present = 3;
+        CHECK(monitor_preview_set_alignment(&box, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        segments.present = 128;
+        CHECK(monitor_preview_set_alignment(&box, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        CHECK(monitor_preview_set_alignment(NULL, &segments, "INVALID") == ESP_ERR_INVALID_ARG);
+        submit(); monitor_preview_step(); CHECK(fake_preview_pixel(150, 89) == 0xffe0);
+    } else if (strcmp(scenario, "alignment_changes_wait_for_new_pixels_and_preserve_dma") == 0) {
+        start(); submit(); monitor_preview_step();
+        const monitor_panel_rect_t box = {100, 60, 40, 40};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "ALIGN DIGIT 1") == ESP_OK);
+        fake_preview_verify_dma_ownership(); complete();
+        fake_preview.now_us += MONITOR_PREVIEW_MAX_AGE_US + 1;
+        monitor_preview_step(); CHECK(status().state == MONITOR_PREVIEW_WAITING);
+        CHECK(fake_preview_pixel(76, 76) == 0);
+        complete(); fake_preview.now_us += 10000; prepare(2); submit();
+        monitor_preview_step(); fake_preview_verify_dma_ownership();
+        CHECK(status().state == MONITOR_PREVIEW_WAITING);
+        complete(); CHECK(status().state == MONITOR_PREVIEW_LIVE);
+        CHECK(fake_preview_pixel(80, 80) == 0xffe0);
+    } else if (strcmp(scenario, "invalid_alignment_region_preserves_existing_view") == 0) {
+        start();
+        monitor_panel_rect_t box = {319, 0, 4, 4};
+        CHECK(monitor_preview_set_alignment(&box, NULL, "INVALID") == ESP_ERR_INVALID_ARG);
+        submit(); monitor_preview_step();
+        CHECK(fake_preview_pixel(24, 48) == 0x5a5a);
+        CHECK(monitor_preview_set_alignment(NULL, NULL, NULL) == ESP_OK);
+        fake_preview_verify_dma_ownership();
     } else if (strcmp(scenario, "invalid_api_calls_preserve_initialized_preview") == 0) {
         start();
         CHECK(monitor_preview_init() == ESP_ERR_INVALID_STATE);

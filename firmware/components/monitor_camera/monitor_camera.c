@@ -14,6 +14,7 @@ static monitor_camera_status_t s_status = {
 };
 static camera_fb_t *s_buffer;
 static monitor_camera_frame_t *s_owner;
+static int64_t s_last_seen_us, s_controls_changed_us;
 
 static esp_err_t prepare_bus_selects(void)
 {
@@ -98,6 +99,8 @@ esp_err_t monitor_camera_init(void)
         return s_status.last_error;
     }
     s_status.ready = true;
+    s_status.controls_valid = true;
+    s_status.controls_revision = 1;
     return ESP_OK;
 }
 
@@ -111,7 +114,7 @@ static bool valid_timestamp(const camera_fb_t *buffer, int64_t now_us,
         return false;
     }
     *capture_us = seconds * INT64_C(1000000) + micros;
-    return *capture_us > s_status.last_capture_started_us &&
+    return *capture_us > s_last_seen_us &&
            now_us >= *capture_us &&
            now_us - *capture_us <= MONITOR_CAMERA_MAX_AGE_US;
 }
@@ -125,7 +128,7 @@ esp_err_t monitor_camera_acquire(monitor_camera_frame_t *frame)
         return ESP_ERR_INVALID_STATE;
     }
     memset(frame, 0, sizeof(*frame));
-    if (!s_status.ready || s_owner != NULL) {
+    if (!s_status.ready || !s_status.controls_valid || s_owner != NULL) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -152,6 +155,15 @@ esp_err_t monitor_camera_acquire(monitor_camera_frame_t *frame)
         return error;
     }
 
+    s_last_seen_us = capture_us;
+    if (capture_us <= s_controls_changed_us || s_status.settling_frames != 0) {
+        if (capture_us > s_controls_changed_us && s_status.settling_frames != 0)
+            --s_status.settling_frames;
+        ++s_status.settling_discards;
+        esp_camera_fb_return(buffer);
+        return ESP_ERR_NOT_FINISHED;
+    }
+
     s_buffer = buffer;
     s_owner = frame;
     s_status.frame_outstanding = true;
@@ -168,6 +180,7 @@ esp_err_t monitor_camera_acquire(monitor_camera_frame_t *frame)
         .sequence = s_status.frames_delivered,
         .capture_started_us = capture_us,
         .delivered_us = now_us,
+        .controls_revision = s_status.controls_revision,
     };
     memcpy(frame->boot_id, s_status.boot_id, sizeof(frame->boot_id));
     return ESP_OK;
@@ -196,4 +209,95 @@ esp_err_t monitor_camera_get_status(monitor_camera_status_t *status)
     }
     *status = s_status;
     return ESP_OK;
+}
+
+esp_err_t monitor_camera_get_settings(monitor_camera_settings_t *settings)
+{
+    if (settings == NULL) return ESP_ERR_INVALID_ARG;
+    memset(settings, 0, sizeof(*settings));
+    if (!s_status.ready) return ESP_ERR_INVALID_STATE;
+    const sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor == NULL) return ESP_ERR_INVALID_STATE;
+    *settings = (monitor_camera_settings_t) {
+        .hmirror = sensor->status.hmirror, .vflip = sensor->status.vflip,
+        .brightness = sensor->status.brightness, .contrast = sensor->status.contrast,
+        .saturation = sensor->status.saturation,
+        .auto_exposure = sensor->status.aec, .auto_gain = sensor->status.agc,
+        .auto_white_balance = sensor->status.awb,
+        .exposure_control_value = sensor->status.aec_value,
+        .gain_control_value = sensor->status.agc_gain,
+    };
+    return ESP_OK;
+}
+
+esp_err_t monitor_camera_exposure_limit(int *maximum)
+{
+    if (maximum == NULL) return ESP_ERR_INVALID_ARG;
+    *maximum = 0;
+    if (!s_status.ready || s_owner != NULL) return ESP_ERR_INVALID_STATE;
+    sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor == NULL || sensor->get_reg == NULL) return ESP_ERR_NOT_SUPPORTED;
+    const int limit = sensor->get_reg(sensor, 0x380e, 0xffff);
+    if (limit <= 0 || limit > 65535) return ESP_ERR_INVALID_RESPONSE;
+    *maximum = limit;
+    return ESP_OK;
+}
+
+static bool write_controls(sensor_t *sensor, const monitor_camera_controls_t *controls)
+{
+    return sensor->set_exposure_ctrl(sensor, 0) == 0 &&
+           sensor->set_gain_ctrl(sensor, 0) == 0 &&
+           sensor->set_aec_value(sensor, controls->exposure_code) == 0 &&
+           sensor->set_agc_gain(sensor, controls->gain_code) == 0 &&
+           sensor->set_whitebal(sensor, controls->auto_white_balance) == 0 &&
+           sensor->set_exposure_ctrl(sensor, controls->auto_exposure) == 0 &&
+           sensor->set_gain_ctrl(sensor, controls->auto_gain) == 0;
+}
+
+static bool controls_match(sensor_t *sensor, const monitor_camera_controls_t *controls)
+{
+    const int manual = sensor->get_reg(sensor, 0x3503, 0xff);
+    const int wb = sensor->get_reg(sensor, 0x5001, 0xff);
+    if (manual < 0 || wb < 0 || !!(manual & 1) == controls->auto_exposure ||
+        !!(manual & 2) == controls->auto_gain || !!(wb & 1) != controls->auto_white_balance)
+        return false;
+    if (!controls->auto_exposure) {
+        const int raw = sensor->get_reg(sensor, 0x3500, 0xffffff);
+        if (raw < 0 || raw >> 4 != controls->exposure_code) return false;
+    }
+    if (!controls->auto_gain) {
+        const int raw = sensor->get_reg(sensor, 0x350a, 0xffff);
+        const int expected = controls->gain_code == 0 ? 0 : (controls->gain_code << 4) - 1;
+        if (raw != expected) return false;
+    }
+    return true;
+}
+
+esp_err_t monitor_camera_apply_controls(const monitor_camera_controls_t *controls)
+{
+    if (controls == NULL) return ESP_ERR_INVALID_ARG;
+    if (!s_status.ready || s_owner != NULL || s_status.controls_revision == UINT32_MAX)
+        return ESP_ERR_INVALID_STATE;
+    int maximum;
+    const esp_err_t limit_error = monitor_camera_exposure_limit(&maximum);
+    if (limit_error != ESP_OK) return limit_error;
+    if (controls->exposure_code < 0 || controls->exposure_code > maximum ||
+        controls->gain_code < 0 || controls->gain_code > 64) return ESP_ERR_INVALID_ARG;
+    sensor_t *sensor = esp_camera_sensor_get();
+    if (sensor == NULL || sensor->set_exposure_ctrl == NULL || sensor->set_gain_ctrl == NULL ||
+        sensor->set_aec_value == NULL || sensor->set_agc_gain == NULL || sensor->set_whitebal == NULL)
+        return ESP_ERR_NOT_SUPPORTED;
+    const monitor_camera_controls_t previous = {
+        .auto_exposure = sensor->status.aec, .auto_gain = sensor->status.agc,
+        .auto_white_balance = sensor->status.awb, .exposure_code = sensor->status.aec_value,
+        .gain_code = sensor->status.agc_gain,
+    };
+    const bool was_valid = s_status.controls_valid;
+    const bool applied = write_controls(sensor, controls) && controls_match(sensor, controls);
+    s_status.controls_valid = applied || (was_valid && write_controls(sensor, &previous) &&
+                                        controls_match(sensor, &previous));
+    ++s_status.controls_revision;
+    s_controls_changed_us = esp_timer_get_time();
+    s_status.settling_frames = 2;
+    return applied ? ESP_OK : ESP_FAIL;
 }

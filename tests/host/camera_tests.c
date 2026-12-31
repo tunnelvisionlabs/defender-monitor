@@ -51,7 +51,27 @@ int main(int argc, char **argv)
     const char *scenario = argv[1];
     fake_sdk_reset();
 
-    if (strcmp(scenario, "uninitialized_has_no_frame") == 0) {
+    if (strcmp(scenario, "settings_require_initialized_camera") == 0) {
+        monitor_camera_settings_t settings;
+        CHECK(monitor_camera_get_settings(NULL) == ESP_ERR_INVALID_ARG);
+        CHECK(monitor_camera_get_settings(&settings) == ESP_ERR_INVALID_STATE);
+        CHECK(settings.auto_exposure == 0 && fake_sdk.acquisitions == 0);
+    } else if (strcmp(scenario, "settings_report_cached_controls_without_acquiring") == 0) {
+        start();
+        fake_sdk.sensor.status.hmirror = 1;
+        fake_sdk.sensor.status.brightness = -1;
+        fake_sdk.sensor.status.aec = 1;
+        fake_sdk.sensor.status.agc = 1;
+        fake_sdk.sensor.status.awb = 1;
+        fake_sdk.sensor.status.aec_value = 321;
+        fake_sdk.sensor.status.agc_gain = 7;
+        monitor_camera_settings_t settings;
+        CHECK(monitor_camera_get_settings(&settings) == ESP_OK);
+        CHECK(settings.hmirror == 1 && settings.brightness == -1);
+        CHECK(settings.auto_exposure == 1 && settings.auto_gain == 1 && settings.auto_white_balance == 1);
+        CHECK(settings.exposure_control_value == 321 && settings.gain_control_value == 7);
+        CHECK(fake_sdk.acquisitions == 0 && !status().frame_outstanding);
+    } else if (strcmp(scenario, "uninitialized_has_no_frame") == 0) {
         monitor_camera_frame_t frame = {0};
         CHECK(monitor_camera_acquire(&frame) == ESP_ERR_INVALID_STATE);
         CHECK(frame.data == NULL && !status().ready && fake_sdk.acquisitions == 0);
@@ -211,6 +231,58 @@ int main(int argc, char **argv)
         start();
         fake_sdk_prepare_frame(fake_sdk.now_us - MONITOR_CAMERA_MAX_AGE_US);
         CHECK(take_and_release().sequence == 1);
+    } else if (strcmp(scenario, "controls_validate_before_writes_and_reject_live_leases") == 0) {
+        start();
+        int maximum = 0;
+        CHECK(monitor_camera_exposure_limit(&maximum) == ESP_OK && maximum == 1000);
+        monitor_camera_controls_t controls = {false, false, false, 1001, 1};
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_ERR_INVALID_ARG);
+        controls.exposure_code = 100; controls.gain_code = 65;
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_ERR_INVALID_ARG);
+        controls.gain_code = 1;
+        monitor_camera_frame_t held = {0};
+        CHECK(monitor_camera_acquire(&held) == ESP_OK);
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_ERR_INVALID_STATE);
+        CHECK(fake_sdk.control_calls == 0 && status().controls_revision == 1);
+        CHECK(monitor_camera_release(&held) == ESP_OK);
+    } else if (strcmp(scenario, "manual_controls_exclude_old_and_settling_sources") == 0) {
+        start();
+        monitor_camera_controls_t controls = {false, false, false, 100, 2};
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_OK);
+        CHECK(fake_sdk.manual_register == 3 && fake_sdk.exposure_register == 1600 && fake_sdk.gain_register == 31);
+        CHECK(status().controls_valid && status().controls_revision == 2);
+        monitor_camera_frame_t frame = {0};
+        CHECK(monitor_camera_acquire(&frame) == ESP_ERR_NOT_FINISHED); /* Already queued before the write. */
+        CHECK(status().settling_frames == 2);
+        for (unsigned i = 0; i < 2; ++i) {
+            fake_sdk.now_us += 10000; fake_sdk_prepare_frame(fake_sdk.now_us - 1);
+            CHECK(monitor_camera_acquire(&frame) == ESP_ERR_NOT_FINISHED && !fake_sdk.leased);
+        }
+        fake_sdk.now_us += 10000; fake_sdk_prepare_frame(fake_sdk.now_us - 1);
+        CHECK(monitor_camera_acquire(&frame) == ESP_OK && frame.controls_revision == 2);
+        CHECK(status().settling_discards == 3 && status().acquisition_failures == 0);
+        CHECK(monitor_camera_release(&frame) == ESP_OK);
+    } else if (strcmp(scenario, "partial_control_failure_restores_prior_modes") == 0) {
+        start(); fake_sdk.fail_control_call = 4;
+        monitor_camera_controls_t controls = {false, false, false, 100, 2};
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_FAIL);
+        CHECK(status().controls_valid && status().controls_revision == 2);
+        CHECK(fake_sdk.manual_register == 0 && fake_sdk.wb_register == 1);
+        CHECK(fake_sdk.sensor.status.aec_value == 120 && fake_sdk.sensor.status.agc_gain == 1);
+    } else if (strcmp(scenario, "manual_register_mismatch_does_not_confirm_application") == 0) {
+        start(); fake_sdk.corrupt_manual_readback = true;
+        monitor_camera_controls_t controls = {false, false, false, 100, 2};
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_FAIL);
+        CHECK(status().controls_valid && fake_sdk.manual_register == 0);
+    } else if (strcmp(scenario, "failed_control_restore_blocks_capture_until_repaired") == 0) {
+        start(); fake_sdk.fail_all_controls = true;
+        monitor_camera_controls_t controls = {false, false, false, 100, 2};
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_FAIL && !status().controls_valid);
+        monitor_camera_frame_t frame = {0};
+        CHECK(monitor_camera_acquire(&frame) == ESP_ERR_INVALID_STATE && fake_sdk.acquisitions == 0);
+        fake_sdk.fail_all_controls = false;
+        CHECK(monitor_camera_apply_controls(&controls) == ESP_OK && status().controls_valid);
+        CHECK(status().controls_revision == 3);
     } else if (strcmp(scenario, "invalid_arguments_do_not_acquire") == 0) {
         start();
         CHECK(monitor_camera_acquire(NULL) == ESP_ERR_INVALID_ARG);

@@ -21,7 +21,7 @@ document.
 | Power                      | USB-C computer supply; native USB flashing, diagnostics, and camera acquisition observed                    | Voltage/current and thermal behavior are unmeasured; standalone supply remains to be selected  |
 | Memory                     | Flash probe confirms 8 MB; SDK detects 8 MB octal PSRAM at 80 MHz and passes its memory test                | See [capture measurements](camera-capture.md) for usable memory; full-system load remains open |
 | Complete assembly envelope | Owner measures 43 mm wide, 43 mm high, and 28.7 mm thick; the stack fits behind the screen                  | Measurement tool/uncertainty and connector clearances are not recorded                         |
-| Antenna                    | Owner has the supplied antenna; it is not connected                                                         | Establish attachment, routing, and clearance before Wi-Fi trials                               |
+| Antenna                    | Owner attached the supplied antenna before Wi-Fi trials                                                     | Measure antenna routing and clearance for the carrier                                          |
 | microSD slots              | Owner confirms both slots are empty                                                                         | Card-interface wiring and pull-ups remain connected                                            |
 
 The SKU alone does not identify a PCB or camera revision. Seeed's [2025 camera
@@ -139,11 +139,11 @@ implementation][display-reference].
 
 The camera's reviewed signal set does not overlap the LCD's control/SPI pins.
 Native capture and a visible live preview have operated together on the supplied
-assembly with empty SD slots and stock wiring. Wi-Fi and enclosed full-load
-operation remain unverified. UART0 TX/RX on GPIO43/44 are connected to display
-functions, so plan to use the onboard native USB path for computer assistance
-instead of assuming those header pins are available for a separate serial cable.
-Confirm USB startup and recovery behavior with the pinned SDK during bring-up.
+assembly with empty SD slots and stock wiring.
+[Wi-Fi inspection trials](wifi-inspection.md) record concurrent networking and
+image transfer; enclosed full-load operation remains unverified. UART0 TX/RX on
+GPIO43/44 are connected to display functions, so computer assistance uses native
+USB rather than those header pins.
 
 Both microSD circuits remain physically wired to GPIO7/8/9. The expansion
 schematic's populated R12 selects GPIO21 for Sense card select; the alternative
@@ -197,37 +197,16 @@ initial shielded 30-second trial. Proceed with prototype design on that basis;
 measure actual panel/cable clearances before final geometry. The compact cable's
 projection and bend space remain unmeasured.
 
-BOOT/RESET reachability on the assembled stack is unknown. The owner has not
-needed those controls during ordinary use; this does not establish that a
-recovery procedure is operable. Verify the actual service path during recovery
-and shroud work, recording any necessary removal and reassembly. Routine OTA
-updates retain their requirement to work without disassembly.
+The owner can reach BOOT and RESET with the complete stack on the prototype
+tray. Both manual ROM-entry sequences and return to the working application
+passed during [USB recovery](firmware-recovery.md), without tray removal or
+board separation. Final shroud service clearance remains to be checked. Routine
+OTA updates retain their requirement to work without disassembly.
 
 Published sizes are reference envelopes only: the [series guide][series] lists
 21 by 17.8 mm for the base and 15 mm height with the Sense expansion; the
 [display guide][round-guide] lists 39 by 39 mm for its board. Actual header,
 lens, connector, and cable protrusions must be measured before CAD uses them.
-
-| Evidence needed             | How to record it                                                                                                                                  | Completion boundary                                                                                                                                                                                                            |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Complete stack envelope     | Owner reports 43 by 43 by 28.7 mm using the screen-face datum; record method/uncertainty when fit precision is needed                             | Initial envelope recorded; detailed fit measurements belong to mount design                                                                                                                                                    |
-| Display orientation         | Owner verifies upright, unmirrored USB-down view and correct colors; stock camera retained                                                        | Screen datum established; actual panel/mount geometry remains to be measured; see [preview evidence](preview-and-optics.md)                                                                                                    |
-| Cable fit and clearances    | A compact cable is a proposed option; plug projection, bend space, and insertion/removal clearance are unmeasured                                 | [Carrier design](https://github.com/tunnelvisionlabs/defender-monitor/issues/20) selects/measures the cable; [shroud work](https://github.com/tunnelvisionlabs/defender-monitor/issues/21) verifies the installed service path |
-| Recovery access             | BOOT/RESET reachability is unknown; no recovery trial has been performed                                                                          | [Recovery validation](https://github.com/tunnelvisionlabs/defender-monitor/issues/16) establishes the procedure, including any removals; shroud work preserves that access                                                     |
-| Antenna                     | Supplied antenna available but not connected; record its eventual attachment, cable route, and clearance                                          | Wi-Fi/OTA readiness gap; camera/display work can remain USB-only                                                                                                                                                               |
-| Switches and cards          | Both SD slots empty; preserve the reported open KE setting and distinguish it from the separate power switch                                      | Initial card/switch inventory recorded; circuit matching remains conditional                                                                                                                                                   |
-| Runtime identity and memory | PID `0x3660`, 8 MB flash, and 8 MB PSRAM confirmed; camera-only and combined camera/preview free memory reported                                  | [Capture](camera-capture.md) and [preview](preview-and-optics.md) evidence record native trials; networking and enclosed loads still require measurement                                                                       |
-| Power and temperature       | Record supply/cable, ambient conditions, measurement locations, startup/capture/display load, voltage/brownout behavior, current, and temperature | Measured bring-up results first; Wi-Fi/OTA and enclosed full-load trials later                                                                                                                                                 |
-
-The board-identification investigation recorded the owner's assembly-envelope
-measurement and the available circuit references. Subsequent native firmware has
-booted and acquired frames; its results and remaining acceptance checks are
-recorded separately in [capture evidence](camera-capture.md). No electrical or
-thermal measurements are claimed. Screen rotation, cable-specific fit, and
-recovery operability belong to their existing implementation and validation
-steps. Antenna routing and standalone supply selection remain deployment
-details. Unknown PCB revisions, clearances, and physical behavior remain
-explicitly unverified until their corresponding checks are performed.
 
 ## Reference revisions
 

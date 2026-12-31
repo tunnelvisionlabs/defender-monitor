@@ -14,29 +14,16 @@ executes production capture code with SDK-boundary fakes and the pinned driver's
 real public headers. Preview tests execute production scaling, mailbox,
 composition, and freshness behavior against a strict LCD-transfer fake. CI
 defines compilation and host execution separately. None establishes physical
-capture, image quality, or recognition accuracy. There is no panel corpus,
-live-device harness, or recognition benchmark yet.
+capture, image quality, or recognition accuracy. Shared inspection tests cover
+snapshot ownership and authorization, while controlled real TLS peers exercise
+client verification and interruptions. Opt-in hardware scripts record physical
+evidence separately. [Recognition](panel-recognition.md) has independently
+labeled fictional image/sequence coverage; no public real-panel corpus or
+accuracy benchmark exists.
 
 Documentation-only work needs review and applicable formatting/link checks,
 without tests that assert prose or placeholder file existence. Add test
 infrastructure when the first meaningful behavior needs it.
-
-## Behavior to protect as features arrive
-
-- Recognition produces a correct observation for verified, calibrated panel
-  regions, and rejects ambiguous, occluded, transitional, or invalid input.
-- Camera/mount changes invalidate incompatible calibration. Image ownership and
-  bounded memory prevent stale buffers from becoming fresh observations.
-- Freshness expires predictably. A retained value, connected broker, or running
-  ESP32 does not conceal a failed or unreadable camera.
-- MQTT discovery creates the intended Home Assistant device and entities with
-  stable identity; reconnects and restarts do not create duplicates or report
-  stale readings as current. Test broker and HA restart cases independently.
-- Invalid settings, authentication failures, full storage, and interrupted work
-  have documented outcomes. Credentials are not emitted in diagnostics.
-
-These are future acceptance concerns, not an existing API or payload contract.
-Agree field-specific examples and thresholds when the related feature is built.
 
 ## Production paths and external boundaries
 
